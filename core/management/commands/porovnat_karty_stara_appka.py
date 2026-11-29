@@ -203,6 +203,10 @@ class Command(BaseCommand):
         cekam, pausaly_stare, bez = {}, defaultdict(lambda: D(0)), []
 
         def _ocekavam(klic, vaha, fakt, kod):
+            # Fakturovane a nefakturovane klice zvlast - Karta s pausalem
+            # ma na tehoz meridle casto oboji (EVUM E_SPOL 1701 ano + 25 ne);
+            # drive se secetly a ukazalo se jen jedno "fakt". Daniel 2026-11-29.
+            klic = klic + (fakt,)
             # 668NT a 668VT jsou dve meridla tehoz odberu se stejnou vahou -
             # u nas jeden klic na polozce EAN 668, takze se nescitaji.
             if klic in cekam and klic[1] != "668":
@@ -216,7 +220,10 @@ class Command(BaseCommand):
                 continue
             if kod in PAUSAL_TRIDA or kod == "INTERNET":
                 pol = INTERNET if kod == "INTERNET" else (O_PAUSAL if PAUSAL_TRIDA[kod] is None else trida[PAUSAL_TRIDA[kod]])
-                castka = _d(r[4]) / 12 if typ == "PEVNA_KC" else _d(r[7]) * _d(r[8]) / 12
+                # PEVNA_KC je rocni castka ZA JEDNOTKU - paušál na osobu ma
+                # "4200 x 4 osoby" (EVUM 2026-11). Drive se Jednotek ignoroval.
+                castka = (_d(r[4]) * (_d(r[5]) or D(1)) / 12 if typ == "PEVNA_KC"
+                          else _d(r[7]) * _d(r[8]) / 12)
                 if pol is not None:
                     pausaly_stare[pol.id] += castka
                     pausal_fakt[pol.id] = bool(r[9])
@@ -227,7 +234,7 @@ class Command(BaseCommand):
             if typ == "PEVNA_KC" and kod in SLUZBY:
                 pol = self._polozka(I, SLUZBY[kod])
                 if pol is not None:
-                    pausaly_stare[pol.id] += _d(r[4]) / 12
+                    pausaly_stare[pol.id] += _d(r[4]) * (_d(r[5]) or D(1)) / 12
                     pausal_fakt[pol.id] = bool(r[9])
                 continue
             if kod in SLUZBY:
@@ -242,7 +249,9 @@ class Command(BaseCommand):
                 bez.append(f"{kod}: ve staré ({typ}, váha {r[5]}, m² {r[7]}) - u nás bez protějšku")
                 continue
             pol = trida.get(trida_r)
-            meridlo = {"T_CELKEM": "T_INDIVIDUALNI"}.get(kod, kod)
+            # Teplo NJ: stara appka T_CELKEM / T_INDIVID, u nas do 31. 10.
+            # T_INDIVIDUALNI, od 1. 11. 2026 klic bez meridla (Vytapena plocha).
+            meridlo = {"T_CELKEM": "T_INDIVIDUALNI", "T_INDIVID": "T_INDIVIDUALNI"}.get(kod, kod)
             if kod == "W_CELKEM":
                 meridlo = None
             _ocekavam((pol and pol.id, meridlo), _d(r[5]), bool(r[9]), kod)
@@ -257,11 +266,15 @@ class Command(BaseCommand):
             mer = k.meter.code if k.meter else None
             if EAN668 and k.service_item_id == EAN668.id:
                 mer = "668"
-            # I u nas muze byt na jednom meridle vic klicu Karty - secist.
-            if (k.service_item_id, mer) in mame and mer != "668":
-                mame[(k.service_item_id, mer)] = (mame[(k.service_item_id, mer)][0] + k.vaha, k.is_billed, k)
+            if mer is None and trida["TEPLO"] and k.service_item_id == trida["TEPLO"].id:
+                mer = "T_INDIVIDUALNI"
+            # I u nas muze byt na jednom meridle vic klicu Karty - secist
+            # (fakturovane a nefakturovane zvlast, viz _ocekavam).
+            kl = (k.service_item_id, mer, k.is_billed)
+            if kl in mame and mer != "668":
+                mame[kl] = (mame[kl][0] + k.vaha, k.is_billed, k)
             else:
-                mame[(k.service_item_id, mer)] = (k.vaha, k.is_billed, k)
+                mame[kl] = (k.vaha, k.is_billed, k)
 
         jmena = {p.id: p.name for p in I.values()}
         # Nulova vaha ve stare appce (FSL T_CELKEM 0) nic neovlivni - stejne
