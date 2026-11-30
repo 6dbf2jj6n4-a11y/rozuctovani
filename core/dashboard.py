@@ -23,7 +23,7 @@ from django.utils import timezone
 
 from core import pronajimatele, volne_plochy
 from core.models import (
-    BillingLine, Client, ClientCard, CostEntry, InvoiceClassColor, Meter,
+    BillingLine, Client, ClientCard, Contract, CostEntry, InvoiceClassColor, Meter,
     MeterReading, Period, PriceList, ReadingsClosure, ServicePoolItem, Site,
 )
 
@@ -61,6 +61,7 @@ def prehled(request):
         "vyuctovani": _vyuctovani(obdobi, karty, id_arealu),
         "koncici": _koncici_karty(id_arealu),
         "insolvence": _insolvence(request),
+        "kauce": _nezaplacene_kauce(request),
         "dph": _dph(request, obdobi, arealy),
         "graf": _graf_nakladu(obdobi, id_arealu),
     }
@@ -292,6 +293,37 @@ def _insolvence(request):
         "pocet": klienti.count(),
         "klienti": list(klienti[:5]),
         "odkaz": reverse("admin:core_client_kontrola_rizik"),
+    }
+
+
+def _nezaplacene_kauce(request):
+    """Smlouvy s vyplnenou kauci, ktera jeste neni zaplacena.
+
+    Jen smlouvy, ktere neskoncily (vcetne tech, co teprve zacnou) - u
+    skoncene smlouvy se kauce vraci/zapocitava a do prehledu nepatri.
+    Stejny vyber podle pronajimatele jako seznam Smluv (PodlePronajimatele
+    v ContractAdmin, tj. podle Arealu smlouvy + smlouvy bez arealu), aby
+    cislo na dlazdici sedelo s tim, co ukaze odkaz. Daniel 2026-11-30."""
+    from django.contrib.admin.sites import site as admin_site
+
+    from core.admin import ContractAdmin
+
+    dnes = timezone.localdate()
+    smlouvy = (
+        ContractAdmin(Contract, admin_site).get_queryset(request)
+        .filter(deposit_paid=False, deposit_czk__gt=0)
+        .filter(Q(valid_to__isnull=True) | Q(valid_to__gte=dnes))
+        .select_related("client")
+        .order_by("client__name")
+    )
+    seznam = list(smlouvy)
+    n = len(seznam)
+    return {
+        "pocet": n,
+        "slovo": "smlouva" if n == 1 else "smlouvy" if 2 <= n <= 4 else "smluv",
+        "soucet": sum((s.deposit_czk for s in seznam), Decimal("0")),
+        "klienti": [s.client for s in seznam[:5]],
+        "odkaz": reverse("admin:core_contract_changelist") + "?deposit_paid__exact=0",
     }
 
 

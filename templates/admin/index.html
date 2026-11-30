@@ -78,7 +78,8 @@ mych zmen (core.views.historie_zmen) - Daniel 2026-10-17.
                     {% endcomponent %}
                 </div>
 
-                <div class="grid grid-cols-1 gap-6 md:grid-cols-2 xl:grid-cols-4 mt-6">
+                {# Dlazdic je tu 4, nebo 5, kdyz se ukazuje koeficient DPH (jen platce). #}
+                <div class="grid grid-cols-1 gap-6 md:grid-cols-2 {% if p.dph %}xl:grid-cols-5{% else %}xl:grid-cols-4{% endif %} mt-6">
                     {% component "unfold/components/card.html" with href=p.vyuctovani.odkaz icon="calculate" %}
                         {% component "unfold/components/title.html" %}{{ p.vyuctovani.spocitano }} / {{ p.vyuctovani.celkem }}{% endcomponent %}
                         {% component "unfold/components/text.html" %}
@@ -121,6 +122,18 @@ mych zmen (core.views.historie_zmen) - Daniel 2026-10-17.
                                 {% for c in p.insolvence.klienti %}{{ c }}{% if not forloop.last %}, {% endif %}{% endfor %}
                             {% else %}
                                 Nikdo z klientů není v insolvenci (podle poslední měsíční kontroly ARES).
+                            {% endif %}
+                        {% endcomponent %}
+                    {% endcomponent %}
+
+                    {% component "unfold/components/card.html" with href=p.kauce.odkaz icon="savings" %}
+                        {% component "unfold/components/title.html" %}{{ p.kauce.soucet|floatformat:"0g" }} Kč{% endcomponent %}
+                        {% component "unfold/components/text.html" %}
+                            {% if p.kauce.pocet %}
+                                Nezaplacené kauce – {{ p.kauce.pocet }} {{ p.kauce.slovo }}:
+                                {% for c in p.kauce.klienti %}{{ c }}{% if not forloop.last %}, {% endif %}{% endfor %}{% if p.kauce.pocet > 5 %} …{% endif %}
+                            {% else %}
+                                Nezaplacené kauce – všechny platné smlouvy mají kauci zaplacenou.
                             {% endif %}
                         {% endcomponent %}
                     {% endcomponent %}
