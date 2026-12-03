@@ -50,6 +50,9 @@ def aktualni(request):
 def nastav(request, klient):
     request.session[KLIC_SESSION] = klient.pk
     setattr(request, _PAMET, klient)
+    # Arealy drzene na requestu (id_arealu) patri predchozimu pronajimateli.
+    if hasattr(request, "_arealy_cache"):
+        delattr(request, "_arealy_cache")
 
 
 def zapomen(request):

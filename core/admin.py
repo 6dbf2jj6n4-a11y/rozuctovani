@@ -185,6 +185,51 @@ class PodlePronajimatele:
         qs = qs.filter(podminka)
         return qs.distinct() if self.potrebuje_distinct else qs
 
+    def change_view(self, request, object_id, form_url="", extra_context=None):
+        self._prepnout_na_pronajimatele_zaznamu(request, object_id)
+        return super().change_view(request, object_id, form_url, extra_context)
+
+    def _prepnout_na_pronajimatele_zaznamu(self, request, object_id):
+        """Zaznam jineho pronajimatele se otevre misto chyby "neexistuje".
+
+        Odkazy na zaznam vedou i odjinud nez ze seznamu zvoleneho
+        pronajimatele - napr. Karty na strance Klienta jsou videt vsechny
+        (klient TSAKTIV ma Kartu ve FM u CALAMARI a Kartu v DV u Daniela).
+        Django by pak ohlasilo, ze Karta neexistuje. Kdyz zaznam patri
+        prave jednomu jinemu pronajimateli, prepne se na nej a rekne to
+        hlaskou. Daniel 2026-12-03."""
+        from django.contrib import messages
+        from django.contrib.admin.utils import unquote
+        from django.core.exceptions import ValidationError
+
+        from core import pronajimatele
+
+        if not self.omezit_na_pronajimatele(request) or object_id is None:
+            return
+        try:
+            pk = self.model._meta.pk.to_python(unquote(object_id))
+        except (ValidationError, ValueError):
+            return
+        if self.get_queryset(request).filter(pk=pk).exists():
+            return
+        if self.cesta_k_arealu == "pk":
+            cesta = "landlord"
+        else:
+            cesta = "%s__landlord" % self.cesta_k_arealu
+        id_pronajimatelu = set(
+            self.model._default_manager.filter(pk=pk).values_list(cesta, flat=True)
+        ) - {None}
+        if len(id_pronajimatelu) != 1:
+            return
+        novy = pronajimatele.dostupni().filter(pk__in=id_pronajimatelu).first()
+        if novy is None:
+            return
+        pronajimatele.nastav(request, novy)
+        messages.info(
+            request,
+            "Záznam patří pronajímateli %s – přepnuto na něj." % novy,
+        )
+
     def get_list_filter(self, request):
         """Filtry na Areal a na veci, ktere k arealu patri (Odberne misto,
         Polozka zasobniku ...), nabizeji jen areal(y) zvoleneho
