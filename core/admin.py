@@ -3254,7 +3254,7 @@ class MeterAdmin(PodlePronajimatele, DuplicateModelAdminMixin, ModelAdmin):
         # Jen u ulozeneho Meridla - pri zakladani zadne odecty nema.
         if getattr(request.resolver_match, "url_name", "") != "core_meter_change":
             return ()
-        return (OdectyMeridlaDataset,)
+        return (OdectyMeridlaDataset, KartyNaMeridluDataset)
 
     def formfield_for_manytomany(self, db_field, request, **kwargs):
         """Obsluhovane prostory jen z arealu meridla - jinak by se nabizely
@@ -6973,3 +6973,81 @@ class FloorplanAdmin(PodlePronajimatele, ModelAdmin):
             "opts": self.model._meta,
             "title": "Kontrola párování plánků",
         })
+
+
+class KartyNaMeridluAdmin(AllocationKeyAdmin):
+    """Klice jednoho Meridla pro KartyNaMeridluDataset - kdo meridlo
+    plati. Platne Karty nahore, skoncene (Karta nebo klic) dole.
+    Ukazuji se vsechny klice meridla, i od Karet jineho pronajimatele -
+    meridlo patri jednomu arealu, takze to nastava jen vyjimecne.
+    Neregistruje se. Daniel 2026-12-07."""
+    list_display = ("karta", "stav_karty", "service_item", "vaha_klice", "is_billed",
+                    "platnost_klice")
+    list_display_links = None
+    list_per_page = 50
+    search_fields = ()
+    list_filter = ()
+    actions = None
+
+    def omezit_na_pronajimatele(self, request):
+        return False
+
+    def get_ordering(self, request):
+        return ("_skoncilo", "service_item__name", "-is_billed", "client_card__description")
+
+    def get_queryset(self, request):
+        from django.db.models import Case, IntegerField, Q, When
+        from django.utils import timezone
+
+        dnes = timezone.localdate()
+        # Ne super(): ModelAdmin.get_queryset radi podle get_ordering jeste
+        # pred annotate a "_skoncilo" by neznal.
+        return (
+            self.model._default_manager.get_queryset()
+            .filter(meter_id=(self.extra_context or {}).get("object"))
+            .select_related("client_card", "client_card__client", "service_item", "meter")
+            .annotate(_skoncilo=Case(
+                When(Q(client_card__valid_to__lt=dnes) | Q(valid_to__lt=dnes), then=1),
+                default=0, output_field=IntegerField(),
+            ))
+        )
+
+    @display(description="Karta")
+    def karta(self, obj):
+        from django.urls import reverse
+        from django.utils.html import format_html
+
+        return format_html(
+            '<a href="{}">{}</a>',
+            reverse("admin:core_clientcard_change", args=[obj.client_card_id]),
+            obj.client_card.description or f"Karta {obj.client_card.client}",
+        )
+
+    @display(description="Stav Karty")
+    def stav_karty(self, obj):
+        return _stav_karty(obj.client_card)
+
+    @display(description="Váha")
+    def vaha_klice(self, obj):
+        from django.utils import formats
+
+        if obj.allocation_type == AllocationKey.AllocationType.FIXED_AMOUNT:
+            return _format_kc(obj.value)
+        hodnota = formats.number_format(obj.vaha, 2, use_l10n=True, force_grouping=True)
+        if obj.weight_source:
+            return f"{hodnota} ({obj.get_weight_source_display().lower()})"
+        return hodnota
+
+    @display(description="Platnost klíče")
+    def platnost_klice(self, obj):
+        if not obj.valid_from and not obj.valid_to:
+            return "jako Karta"
+        od = obj.valid_from.strftime("%-d. %-m. %Y") if obj.valid_from else ""
+        do = obj.valid_to.strftime("%-d. %-m. %Y") if obj.valid_to else ""
+        return f"{od} – {do}".strip()
+
+
+class KartyNaMeridluDataset(BaseDataset):
+    model = AllocationKey
+    model_admin = KartyNaMeridluAdmin
+    title = "Karty na měřidle"
