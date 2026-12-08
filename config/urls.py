@@ -10,6 +10,7 @@ from core.autocomplete import PopiskyAutocompleteView
 from core.views import (
     class_colors_css,
     historie_zmen,
+    nastaveni_prehledu,
     prepnout_pronajimatele,
     vyber_pronajimatele,
 )
@@ -74,6 +75,11 @@ urlpatterns = [
         "admin/historie/",
         admin.site.admin_view(historie_zmen),
         name="historie_zmen",
+    ),
+    path(
+        "admin/prehled/nastaveni/",
+        admin.site.admin_view(nastaveni_prehledu),
+        name="nastaveni_prehledu",
     ),
     path("admin/", admin.site.urls),
     path("api/", include("billing.api_urls")),

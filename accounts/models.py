@@ -52,6 +52,12 @@ class User(AbstractUser):
         ),
     )
 
+    # Ktere boxy Prehledu (uvodni stranky adminu) uzivatel NEchce videt -
+    # klice z core.dashboard.BOXY. Uklada se skryte, ne zobrazene, aby se
+    # nove pridany box ukazal kazdemu sam. Nastavuje se v Nastaveni ->
+    # Přehled (core.views.nastaveni_prehledu). Daniel 2026-12-08.
+    prehled_skryte = models.JSONField("Skryté boxy Přehledu", default=list, blank=True)
+
     class Meta:
         verbose_name = "Uživatel"
         verbose_name_plural = "Uživatelé"

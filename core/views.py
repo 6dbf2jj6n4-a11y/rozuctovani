@@ -96,3 +96,29 @@ def historie_zmen(request):
         "title": "Historie mých změn",
         "zaznamy": posledni_akce_v_kontextu({"request": request}, 200),
     })
+
+
+def nastaveni_prehledu(request):
+    """Nastaveni -> Přehled: ktere boxy chce uzivatel videt na uvodni
+    strance adminu. Kazdy uzivatel si to voli sam (User.prehled_skryte);
+    uklada se, co je SKRYTE, takze nove pridany box se ukaze kazdemu.
+    Daniel 2026-12-08."""
+    from django.contrib import messages
+    from django.contrib.admin import site as admin_site
+    from django.shortcuts import redirect, render
+
+    from core.dashboard import BOXY, skryte_boxy
+
+    if request.method == "POST":
+        zobrazit = set(request.POST.getlist("box"))
+        request.user.prehled_skryte = [klic for klic, _ in BOXY if klic not in zobrazit]
+        request.user.save(update_fields=["prehled_skryte"])
+        messages.success(request, "Nastavení Přehledu uloženo.")
+        return redirect("nastaveni_prehledu")
+
+    skryte = skryte_boxy(request.user)
+    return render(request, "admin/nastaveni_prehledu.html", {
+        **admin_site.each_context(request),
+        "title": "Boxy na Přehledu",
+        "boxy": [{"klic": k, "nazev": n, "zobrazit": k not in skryte} for k, n in BOXY],
+    })

@@ -34,21 +34,27 @@ mych zmen (core.views.historie_zmen) - Daniel 2026-10-17.
                 {# tady staci rict, ceho se cisla tykaji. #}
                 <p class="mb-6 text-sm">Období {{ p.obdobi }}</p>
 
-                <div class="grid grid-cols-1 gap-6 md:grid-cols-2 xl:grid-cols-4">
+                {% if p.prvni_rada %}
+                <div class="grid grid-cols-1 gap-6 md:grid-cols-2 xl:grid-cols-{{ p.prvni_rada }}">
+                    {% if p.klienti %}
                     {% component "unfold/components/card.html" with href=p.klienti.odkaz icon="groups" %}
                         {% component "unfold/components/title.html" %}{{ p.klienti.pocet }}{% endcomponent %}
                         {% component "unfold/components/text.html" %}
                             Klientů s platnou kartou{% if p.klienti.karet != p.klienti.pocet %} ({{ p.klienti.karet }} karet){% endif %}
                         {% endcomponent %}
                     {% endcomponent %}
+                    {% endif %}
 
+                    {% if p.najemne %}
                     {% component "unfold/components/card.html" with href=p.najemne.odkaz icon="payments" %}
                         {% component "unfold/components/title.html" %}{{ p.najemne.castka|floatformat:0 }} Kč{% endcomponent %}
                         {% component "unfold/components/text.html" %}
                             Nájemné za období, zkrácené podle dnů platnosti karet
                         {% endcomponent %}
                     {% endcomponent %}
+                    {% endif %}
 
+                    {% if p.odecty %}
                     {% component "unfold/components/card.html" with href=p.odecty.odkaz icon="speed" %}
                         {% component "unfold/components/title.html" %}{{ p.odecty.hotovo }} / {{ p.odecty.celkem }}{% endcomponent %}
                         {% component "unfold/components/text.html" %}
@@ -65,7 +71,9 @@ mych zmen (core.views.historie_zmen) - Daniel 2026-10-17.
                             {% endif %}
                         {% endcomponent %}
                     {% endcomponent %}
+                    {% endif %}
 
+                    {% if p.naklady and not p.skryt_naklady_dlazdici %}
                     {% component "unfold/components/card.html" with href=p.naklady.odkaz icon="receipt_long" %}
                         {% component "unfold/components/title.html" %}{{ p.naklady.k_doplneni }}{% endcomponent %}
                         {% component "unfold/components/text.html" %}
@@ -76,10 +84,14 @@ mych zmen (core.views.historie_zmen) - Daniel 2026-10-17.
                             {% endif %}
                         {% endcomponent %}
                     {% endcomponent %}
+                    {% endif %}
                 </div>
+                {% endif %}
 
-                {# Dlazdic je tu 4, nebo 5, kdyz se ukazuje koeficient DPH (jen platce). #}
-                <div class="grid grid-cols-1 gap-6 md:grid-cols-2 {% if p.dph %}xl:grid-cols-5{% else %}xl:grid-cols-4{% endif %} mt-6">
+                {% if p.druha_rada %}
+                {# Sloupcu je tolik, kolik je v rade viditelnych dlazdic (core.dashboard). #}
+                <div class="grid grid-cols-1 gap-6 md:grid-cols-2 xl:grid-cols-{{ p.druha_rada }} mt-6">
+                    {% if p.vyuctovani %}
                     {% component "unfold/components/card.html" with href=p.vyuctovani.odkaz icon="calculate" %}
                         {% component "unfold/components/title.html" %}{{ p.vyuctovani.spocitano }} / {{ p.vyuctovani.celkem }}{% endcomponent %}
                         {% component "unfold/components/text.html" %}
@@ -87,6 +99,7 @@ mych zmen (core.views.historie_zmen) - Daniel 2026-10-17.
                             {% else %}Karet má spočítané vyúčtování – dokud čísla nesedí, období se ještě nepřepočítalo celé.{% endif %}
                         {% endcomponent %}
                     {% endcomponent %}
+                    {% endif %}
 
                     {% if p.dph %}
                         {% component "unfold/components/card.html" with href=p.dph.odkaz icon="percent" %}
@@ -102,6 +115,7 @@ mych zmen (core.views.historie_zmen) - Daniel 2026-10-17.
                         {% endcomponent %}
                     {% endif %}
 
+                    {% if p.koncici %}
                     {% component "unfold/components/card.html" with href=p.koncici.odkaz icon="event_busy" %}
                         {% component "unfold/components/title.html" %}{{ p.koncici.pocet }}{% endcomponent %}
                         {% component "unfold/components/text.html" %}
@@ -113,7 +127,9 @@ mych zmen (core.views.historie_zmen) - Daniel 2026-10-17.
                             {% endif %}
                         {% endcomponent %}
                     {% endcomponent %}
+                    {% endif %}
 
+                    {% if p.insolvence %}
                     {% component "unfold/components/card.html" with href=p.insolvence.odkaz icon="gavel" %}
                         {% component "unfold/components/title.html" %}{{ p.insolvence.pocet }}{% endcomponent %}
                         {% component "unfold/components/text.html" %}
@@ -125,7 +141,9 @@ mych zmen (core.views.historie_zmen) - Daniel 2026-10-17.
                             {% endif %}
                         {% endcomponent %}
                     {% endcomponent %}
+                    {% endif %}
 
+                    {% if p.kauce %}
                     {% component "unfold/components/card.html" with href=p.kauce.odkaz icon="savings" %}
                         {% component "unfold/components/title.html" %}{{ p.kauce.soucet|floatformat:"0g" }} Kč{% endcomponent %}
                         {% component "unfold/components/text.html" %}
@@ -137,9 +155,13 @@ mych zmen (core.views.historie_zmen) - Daniel 2026-10-17.
                             {% endif %}
                         {% endcomponent %}
                     {% endcomponent %}
+                    {% endif %}
                 </div>
+                {% endif %}
 
+                {% if p.treti_rada %}
                 <div class="grid grid-cols-1 gap-6 md:grid-cols-2 mt-6">
+                    {% if p.naklady_tridy %}
                     {% component "unfold/components/card.html" with title="Náklady po třídách" %}
                         {% if p.naklady.radky %}
                             <table class="rx-dlazdice-tabulka">
@@ -162,7 +184,9 @@ mych zmen (core.views.historie_zmen) - Daniel 2026-10-17.
                             {% endcomponent %}
                         {% endif %}
                     {% endcomponent %}
+                    {% endif %}
 
+                    {% if p.volne %}
                     {% component "unfold/components/card.html" with title="Plochy bez karty" href=p.volne.odkaz %}
                         {% if p.volne.pocet %}
                             {% component "unfold/components/title.html" %}{{ p.volne.pocet }} ({{ p.volne.m2|floatformat:0 }} m²){% endcomponent %}
@@ -176,7 +200,9 @@ mych zmen (core.views.historie_zmen) - Daniel 2026-10-17.
                             {% endcomponent %}
                         {% endif %}
                     {% endcomponent %}
+                    {% endif %}
                 </div>
+                {% endif %}
 
                 {% if p.graf %}
                     <div class="mt-6">

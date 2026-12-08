@@ -33,12 +33,38 @@ from core.models import (
 KONEC_KARTY_DNI = 90
 
 
+# Boxy Prehledu v poradi, v jakem jsou na strance. Klic = jmeno v
+# kontextu sablony, popisek = co uzivatel vidi v Nastaveni -> Přehled.
+BOXY = [
+    ("klienti", "Klienti s platnou kartou"),
+    ("najemne", "Nájemné za období"),
+    ("odecty", "Odečty měřidel"),
+    ("naklady", "Náklady čekající na částku"),
+    ("vyuctovani", "Spočítané vyúčtování"),
+    ("dph", "Koeficient DPH"),
+    ("koncici", "Končící karty"),
+    ("insolvence", "Klienti v insolvenci"),
+    ("kauce", "Nezaplacené kauce"),
+    ("naklady_tridy", "Náklady po třídách"),
+    ("volne", "Plochy bez karty"),
+    ("graf", "Graf nákladů po měsících"),
+]
+
+
+def skryte_boxy(user):
+    return set(getattr(user, "prehled_skryte", None) or [])
+
+
 def prehled(request):
-    """Podklad pro templates/admin/index.html - dlazdice a tabulky."""
+    """Podklad pro templates/admin/index.html - dlazdice a tabulky.
+
+    Boxy, ktere si uzivatel skryl (User.prehled_skryte), se vubec
+    nepocitaji - kazdy je dotaz do databaze navic."""
     obdobi = Period.current()
     arealy = list(pronajimatele.arealy(request))
     if obdobi is None or not arealy:
         return {"obdobi": obdobi, "arealy": arealy}
+    skryte = skryte_boxy(request.user)
 
     zacatek, konec = obdobi.date_range()
     id_arealu = [a.pk for a in arealy]
@@ -50,21 +76,39 @@ def prehled(request):
         .distinct()
     )
 
-    return {
-        "obdobi": obdobi,
-        "arealy": arealy,
-        "klienti": _klienti(karty),
-        "najemne": _najemne(karty, obdobi),
-        "odecty": _odecty(obdobi, id_arealu),
-        "naklady": _naklady(obdobi, id_arealu),
-        "volne": _volne_plochy(obdobi, arealy),
-        "vyuctovani": _vyuctovani(obdobi, karty, id_arealu),
-        "koncici": _koncici_karty(id_arealu),
-        "insolvence": _insolvence(request),
-        "kauce": _nezaplacene_kauce(request),
-        "dph": _dph(request, obdobi, arealy),
-        "graf": _graf_nakladu(obdobi, id_arealu),
+    vypocty = {
+        "klienti": lambda: _klienti(karty),
+        "najemne": lambda: _najemne(karty, obdobi),
+        "odecty": lambda: _odecty(obdobi, id_arealu),
+        "naklady": lambda: _naklady(obdobi, id_arealu),
+        "volne": lambda: _volne_plochy(obdobi, arealy),
+        "vyuctovani": lambda: _vyuctovani(obdobi, karty, id_arealu),
+        "koncici": lambda: _koncici_karty(id_arealu),
+        "insolvence": lambda: _insolvence(request),
+        "kauce": lambda: _nezaplacene_kauce(request),
+        "dph": lambda: _dph(request, obdobi, arealy),
+        "graf": lambda: _graf_nakladu(obdobi, id_arealu),
     }
+    vysledek = {"obdobi": obdobi, "arealy": arealy}
+    # Dlazdice "Naklady" i tabulka "Naklady po tridach" stoji na stejnem
+    # vypoctu - pocita se, kdyz je videt aspon jedno z nich.
+    if "naklady" in skryte and "naklady_tridy" not in skryte:
+        skryte = skryte - {"naklady"}
+        vysledek["skryt_naklady_dlazdici"] = True
+    for klic, vypocet in vypocty.items():
+        if klic not in skryte:
+            vysledek[klic] = vypocet()
+    vysledek["naklady_tridy"] = "naklady_tridy" not in skryte_boxy(request.user)
+    # Pocet viditelnych dlazdic v rade -> pocet sloupcu (xl:grid-cols-N),
+    # aby po skryti boxu nezustavaly v rade prazdna mista.
+    prvni = sum(1 for k in ("klienti", "najemne", "odecty") if vysledek.get(k))
+    if vysledek.get("naklady") and not vysledek.get("skryt_naklady_dlazdici"):
+        prvni += 1
+    druha = sum(1 for k in ("vyuctovani", "dph", "koncici", "insolvence", "kauce") if vysledek.get(k))
+    vysledek["prvni_rada"] = prvni
+    vysledek["druha_rada"] = druha
+    vysledek["treti_rada"] = vysledek["naklady_tridy"] or bool(vysledek.get("volne"))
+    return vysledek
 
 
 def _klienti(karty):

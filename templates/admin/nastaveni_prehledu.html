@@ -1,0 +1,22 @@
+{% extends "admin/base_site.html" %}
+
+{% block content %}
+<div style="max-width:520px;">
+    <p style="color:#999; font-size:13px; margin-bottom:16px;">
+        Zaškrtnuté boxy se ukážou na Přehledu. Nastavení platí jen pro tebe, ostatní uživatelé si volí sami.
+    </p>
+    <form method="post">
+        {% csrf_token %}
+        {% for b in boxy %}
+            <label style="display:flex; align-items:center; gap:10px; padding:6px 0; font-size:14px; cursor:pointer;">
+                <input type="checkbox" name="box" value="{{ b.klic }}"{% if b.zobrazit %} checked{% endif %}>
+                {{ b.nazev }}
+            </label>
+        {% endfor %}
+        <div style="margin-top:20px; display:flex; gap:12px; align-items:center;">
+            <button type="submit" class="rx-btn rx-btn-primary">Uložit</button>
+            <a href="{% url 'admin:index' %}">Zpět na Přehled →</a>
+        </div>
+    </form>
+</div>
+{% endblock %}
