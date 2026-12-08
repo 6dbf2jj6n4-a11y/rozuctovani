@@ -12,6 +12,8 @@ a převod potvrzuje člověk.
 """
 from datetime import date
 
+from django.db.models import Q
+
 from core.models import CardUnit, ClientCard, Unit
 
 DALEKO = date(9999, 12, 31)
@@ -29,6 +31,9 @@ def bez_karty(period, site=None, sites=None):
     # se do vah nezapocitaji. Hlasit je jako "bez karty" by byl trvaly
     # planny poplach. Viz Daniel 2026-09-16.
     units = Unit.objects.select_related("site").exclude(is_common=True)
+    # Vyrazeny prostor (Unit.vyrazeno_od) se uz nepronajima - od obdobi,
+    # ktere zacina v den vyrazeni nebo pozdeji, se nehlasi. Daniel 2026-12-08.
+    units = units.filter(Q(vyrazeno_od__isnull=True) | Q(vyrazeno_od__gt=zacatek))
     if site is not None:
         units = units.filter(site=site)
     elif sites is not None:

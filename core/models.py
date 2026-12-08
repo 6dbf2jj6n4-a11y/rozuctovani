@@ -240,6 +240,16 @@ class Unit(models.Model):
         ),
     )
 
+    vyrazeno_od = models.DateField(
+        "Vyřazeno od", null=True, blank=True,
+        help_text=(
+            "Prostor se od tohoto dne už nepronajímá (zrušený, spojený s jiným, "
+            "nepoužívaný). Od toho dne se přestane hlásit jako plocha bez karty "
+            "– ve výpočtu, v sestavě i na Přehledu. Dřívější období zůstanou, "
+            "jak byla. Prázdné = prostor se pronajímá."
+        ),
+    )
+
     class Meta:
         verbose_name = "Předmět nájmu"
         verbose_name_plural = "Předměty nájmu"
