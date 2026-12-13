@@ -4502,7 +4502,12 @@ class PeriodAdmin(ModelAdmin):
                 klice = item.allocation_keys.select_related("client_card")
                 if not any(k.is_valid_for_period(period) for k in klice):
                     continue
-                CostEntry.objects.create(service_item=item, period=period, note=CostEntry.NOTE_K_DOPLNENI)
+                # Prodejni Cenik (srazkove vody) na Naklad nejde - cena za
+                # jednotku nakladu se predvyplni z minuleho mesice.
+                cena = (CostEntry.posledni_cena_na_nakladu(item, period)
+                        if item.cenik_prodejni else None)
+                CostEntry.objects.create(service_item=item, period=period,
+                                         price_per_unit=cena, note=CostEntry.NOTE_K_DOPLNENI)
                 created.append(item)
 
             odkaz = reverse("admin:core_costentry_changelist") + f"?period__id__exact={period.pk}&stav=nevyplneno"
@@ -4534,6 +4539,7 @@ class PeriodAdmin(ModelAdmin):
         for period in queryset:
             missing_cost = []
             missing_price = []
+            missing_price_naklad = []
             stale_price = []
             spatna_cena = []
 
@@ -4552,6 +4558,11 @@ class PeriodAdmin(ModelAdmin):
                     and ce.price_per_unit is None
                     for ce in item_costs
                 ):
+                    continue
+                if item.cenik_prodejni:
+                    # Ceník je tu prodejní cena za m² - nákladová cena musí
+                    # být na Nákladu, z Ceníku se nevezme.
+                    missing_price_naklad.append(item)
                     continue
 
                 price_entry = (
@@ -4591,6 +4602,14 @@ class PeriodAdmin(ModelAdmin):
                     f"{label}: má zadané jednotky, ale chybí jakákoliv cena v Ceníku: {names}",
                     level=messages.WARNING,
                 )
+            if missing_price_naklad:
+                names = ", ".join(str(i) for i in missing_price_naklad)
+                self.message_user(
+                    request,
+                    f"{label}: má zadané jednotky, ale chybí cena za jednotku přímo na Nákladu "
+                    f"(Ceník je u nich prodejní cena za m², na náklad se nepoužije): {names}",
+                    level=messages.WARNING,
+                )
             for item, text in spatna_cena:
                 self.message_user(
                     request, f"{label}: {item} - {text}", level=messages.ERROR,
@@ -4604,7 +4623,7 @@ class PeriodAdmin(ModelAdmin):
                     request, f"{label}: platné ceny z dřívějška - zkontroluj, jestli se nezměnily: {text}",
                     level=messages.INFO,
                 )
-            if not (missing_cost or missing_price or stale_price or spatna_cena):
+            if not (missing_cost or missing_price or missing_price_naklad or stale_price or spatna_cena):
                 self.message_user(
                     request, f"{label}: vše zadané, nic nechybí.", level=messages.SUCCESS
                 )
@@ -5266,6 +5285,8 @@ def _zdroj_castky(cost_entry):
     if cost_entry.amount_units:
         if cost_entry.price_per_unit is not None:
             return cost_entry.price_per_unit, ZDROJ_CENA_NA_NAKLADU
+        if cost_entry.service_item.cenik_prodejni:
+            return None, None
         radek = PriceList.radek_pro_obdobi(cost_entry.service_item, cost_entry.period)
         if radek and radek.price_per_unit:
             return radek.price_per_unit, (ZDROJ_CENIK_ODHAD if radek.is_estimate else ZDROJ_CENIK)

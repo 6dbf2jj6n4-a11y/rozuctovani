@@ -825,6 +825,12 @@ def calculate_period(period, site=None):
                             f"{service_item} / {period}: náklad je založený, ale prázdný "
                             f"(bez částky i množství) - položka vynechána."
                         )
+                    elif service_item.cenik_prodejni:
+                        warnings.append(
+                            f"{service_item} / {period}: náklad je zadaný v jednotkách, ale chybí "
+                            f"cena za jednotku přímo na Nákladu. Ceník je u této položky prodejní "
+                            f"cena za m² pro klienty, na náklad se nepoužije - položka vynechána."
+                        )
                     else:
                         warnings.append(
                             f"{service_item} / {period}: náklad je zadaný v jednotkách, ale chybí "

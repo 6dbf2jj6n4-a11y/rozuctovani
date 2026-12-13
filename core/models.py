@@ -1880,6 +1880,16 @@ class ServicePoolItem(models.Model):
             "mění po měsících (elektřina, teplo)."
         ),
     )
+    cenik_prodejni = models.BooleanField(
+        "Ceník = prodejní cena za m²", default=False,
+        help_text=(
+            "Zapni u položek, kde Ceník neříká, kolik stojí jednotka nákladu, ale "
+            "kolik účtujeme klientům za m² plochy (srážkové vody: náklad 62,48 Kč/m³ "
+            "vody, klientům 55 Kč/m²/rok). Cena z Ceníku se pak na Náklad nikdy "
+            "nepoužije - cena za jednotku nákladu se zadává přímo na Nákladu "
+            "a předvyplní se z minulého měsíce."
+        ),
+    )
     weight_unit_label = models.CharField(
         "Co je váhou (u klíčů bez měřidla)", max_length=100, blank=True,
         help_text=(
@@ -2611,6 +2621,8 @@ class CostEntry(models.Model):
         v jednotkach (teplo NJ - pelety) zadnou skutecnou cenu nema a
         varovani nedostane.
         """
+        if service_item.cenik_prodejni:
+            return None
         if entries is None:
             entries = list(cls.objects.filter(service_item=service_item, period=period))
         # cena z Ceniku se uplatni jen u nakladu bez castky a bez vlastni ceny
@@ -2688,6 +2700,23 @@ class CostEntry(models.Model):
             return True
         return any(original[field] != getattr(self, field) for field in self._tracked_fields)
 
+    @classmethod
+    def posledni_cena_na_nakladu(cls, service_item, pred_obdobim):
+        """Cena za jednotku z nejnovejsiho drivejsiho Nakladu polozky: bud
+        primo zadana cena, nebo Kc / mnozstvi. Pro polozky s prodejnim
+        Cenikem (ServicePoolItem.cenik_prodejni), kde se nakladova cena
+        z Ceniku vzit neda. Vraci None, kdyz zadna neni."""
+        drivejsi = cls.objects.filter(service_item=service_item).filter(
+            models.Q(period__year__lt=pred_obdobim.year)
+            | models.Q(period__year=pred_obdobim.year, period__month__lt=pred_obdobim.month)
+        ).order_by("-period__year", "-period__month", "-pk")
+        for ce in drivejsi:
+            if ce.price_per_unit is not None:
+                return ce.price_per_unit
+            if ce.amount_czk is not None and ce.amount_units:
+                return (ce.amount_czk / ce.amount_units).quantize(Decimal("0.0001"))
+        return None
+
     def save(self, *args, **kwargs):
         """Jakmile se doplni amount_units nebo amount_czk, sama zmizi
         znacka NOTE_K_DOPLNENI (davala ji drivejsi akce u Obdobi
@@ -2697,6 +2726,15 @@ class CostEntry(models.Model):
         self.clean()
         if self.note == self.NOTE_K_DOPLNENI and (self.amount_units is not None or self.amount_czk is not None):
             self.note = ""
+        # Prodejni Cenik (srazkove vody) na Naklad nesmi - kdyz Daniel zada
+        # jen mnozstvi, cena za jednotku se vezme z minuleho mesice, jinak
+        # by Naklad zustal bez castky. Cena se pak ukaze v seznamu Nakladu
+        # (Kc/j, zdroj "cena na nakladu"), takze jde zkontrolovat.
+        # Daniel 2026-12-13.
+        if (self.amount_units is not None and self.amount_czk is None
+                and self.price_per_unit is None and self.service_item_id
+                and self.service_item.cenik_prodejni and self.period_id):
+            self.price_per_unit = CostEntry.posledni_cena_na_nakladu(self.service_item, self.period)
         # Dodavatele prevezme jen NOVY Naklad, a jen kdyz je jednoznacny
         # (jedno Odberne misto s vyplnenym dodavatelem na tuhle polozku).
         # Pozdeji smazany nebo prepsany dodavatel se znovu nedoplnuje.
@@ -2727,6 +2765,11 @@ class CostEntry(models.Model):
             # penize, halere staci. Viz Daniel 2026-09-05.
             if self.price_per_unit is not None:
                 return (self.amount_units * self.price_per_unit).quantize(Decimal("0.01"))
+            # Ceník prodejní ceny za m² (srážkové vody) s nákladem nemá nic
+            # společného - 8. 12. 2026 se tam kvůli chybějící ceně na Nákladu
+            # zadala nákladová cena a klientům se zvedla cena za m².
+            if self.service_item.cenik_prodejni:
+                return None
             p = period or self.period
             price = PriceList.get_price_for_period(self.service_item, p, price_cache=price_cache)
             if price:

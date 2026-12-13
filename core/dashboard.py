@@ -219,6 +219,8 @@ def _naklady(obdobi, id_arealu):
             return None
         if ce.price_per_unit is not None:
             return (ce.amount_units * ce.price_per_unit).quantize(Decimal("0.01"))
+        if ce.service_item.cenik_prodejni:
+            return None
         radek = PriceList.radek_pro_obdobi(ce.service_item, obdobi, price_cache=price_cache)
         if radek is None or radek.is_estimate:
             return None
