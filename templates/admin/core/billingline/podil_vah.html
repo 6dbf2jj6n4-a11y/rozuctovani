@@ -27,9 +27,9 @@
             </select>
         </div>
         <div>
-            <label for="id_meter">...nebo měřidlo</label>
-            <select name="meter" id="id_meter" onchange="document.getElementById('id_item').value=''; this.form.submit()" style="padding:8px; min-width:220px;">
-                <option value="">-- vyber měřidlo --</option>
+            <label for="id_meter">{% if selected_item %}Měřidlo položky (zvýrazní řádky){% else %}...nebo měřidlo{% endif %}</label>
+            <select name="meter" id="id_meter" onchange="{% if not selected_item %}document.getElementById('id_item').value=''; {% endif %}this.form.submit()" style="padding:8px; min-width:220px;">
+                <option value="">{% if selected_item %}-- všechna měřidla položky --{% else %}-- vyber měřidlo --{% endif %}</option>
                 {% for group in meter_groups %}
                     <optgroup label="{{ group.label }}">
                         {% for m in group.meters %}

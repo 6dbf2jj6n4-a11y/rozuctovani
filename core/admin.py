@@ -6350,6 +6350,14 @@ class BillingLineAdmin(PodlePronajimatele, DefaultToCurrentPeriodMixin, ModelAdm
             .filter(Q(service_items__isnull=False) | Q(submeter_keys__isnull=False))
             .select_related("site").distinct().order_by("site__name", "code")
         )
+        # Kdyz je Polozka vybrana, nabidnou se jen jeji meridla (hlavni
+        # + napojena pres klice) - vyber pak jen zvyrazni radky meridla
+        # a Polozku nezahodi. Driv byla v nabidce vsechna meridla vsech
+        # arealu. Daniel 2026-12-13.
+        if item is not None:
+            relevant_meters = relevant_meters.filter(
+                Q(pk=item.meter_id) | Q(submeter_keys__service_item=item)
+            ).distinct()
         meter_groups = {}
         for m in relevant_meters:
             meter_groups.setdefault(m.site.name, []).append(m)
