@@ -114,6 +114,7 @@ def get_weight_share_data(item, period):
             "card": str(key.client_card),
             "type": key.get_allocation_type_display(),
             "value": key.value,
+            "meter": key.meter,
             "stav_karty": key.client_card.get_stav_display(),
             "valid_from": key.valid_from,
             "valid_to": key.valid_to,

@@ -6364,6 +6364,23 @@ class BillingLineAdmin(PodlePronajimatele, DefaultToCurrentPeriodMixin, ModelAdm
 
         data = get_weight_share_data(item, period) if (item and period) else None
 
+        # "Ukázat jen vybrané měřidlo" - u položek s desítkami klíčů se
+        # zvýrazněné řádky špatně hledají. Podíly zůstávají vztažené
+        # k celé položce. Pevné částky měřidlo nemají, proto se skryjí.
+        # Daniel 2026-12-13.
+        jen_vybrane = bool(
+            request.GET.get("jen") == "1" and data and selected_meter and item)
+        if jen_vybrane:
+            def _jen(rows):
+                return [r for r in rows if r.get("meter") and r["meter"].pk == selected_meter.pk]
+            data = {
+                **data,
+                "weight_rows": _jen(data["weight_rows"]),
+                "meter_rows": _jen(data["meter_rows"]),
+                "fixed_rows": [],
+                "invalid_rows": _jen(data["invalid_rows"]),
+            }
+
         context = {
             **self.admin_site.each_context(request),
             "title": "Podíl vah",
@@ -6377,6 +6394,7 @@ class BillingLineAdmin(PodlePronajimatele, DefaultToCurrentPeriodMixin, ModelAdm
             "selected_meter": selected_meter,
             "meter_choice_items": meter_choice_items,
             "highlight_meter_id": selected_meter.pk if selected_meter else None,
+            "jen_vybrane": jen_vybrane,
             "data": data,
             "opts": self.model._meta,
         }

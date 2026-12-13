@@ -39,6 +39,14 @@
                 {% endfor %}
             </select>
         </div>
+        {% if selected_item and selected_meter %}
+        <div style="align-self:flex-end; padding-bottom:8px;">
+            <label style="display:flex; align-items:center; gap:6px; cursor:pointer;">
+                <input type="checkbox" name="jen" value="1" {% if jen_vybrane %}checked{% endif %} onchange="this.form.submit()">
+                Ukázat jen vybrané měřidlo
+            </label>
+        </div>
+        {% endif %}
     </form>
 
     {% if not selected_period %}
@@ -177,7 +185,11 @@
         {% endif %}
 
         {% if not data.weight_rows and not data.fixed_rows %}
-            <p>Položka nemá pro toto období žádné platné klíče.</p>
+            {% if jen_vybrane %}
+                <p>Měřidlo {{ selected_meter }} nemá u této položky pro toto období žádné platné klíče.</p>
+            {% else %}
+                <p>Položka nemá pro toto období žádné platné klíče.</p>
+            {% endif %}
         {% endif %}
 
         {% if data.invalid_rows %}
