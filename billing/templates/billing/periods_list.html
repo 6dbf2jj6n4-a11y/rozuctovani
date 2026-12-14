@@ -2,7 +2,7 @@
 {% load l10n %}
 
 {% block styles %}
-    .wrap { max-width: 640px; margin: 0 auto; padding: 32px 20px; }
+    .wrap { max-width: 720px; margin: 0 auto; padding: 32px 20px; }
     .topbar { display: flex; justify-content: space-between; align-items: center; gap: 12px; margin-bottom: 20px; }
     .akce { display: flex; gap: 8px; align-items: center; }
     h1 { font-size: 20px; margin: 0; }
@@ -19,6 +19,28 @@
         font: inherit; font-size: 14px; padding: 6px 10px; border-radius: 6px;
         border: 1px solid var(--border); background: var(--card); color: var(--text);
     }
+    /* Graf po tridach - barvy Trid z Nastavení -> Třídy (svetla/tmava varianta) */
+    .graf { padding: 16px 18px; margin-bottom: 20px; }
+    .graf-hlava { display: flex; justify-content: space-between; align-items: center; gap: 12px; margin-bottom: 10px; }
+    .graf-hlava h2 { font-size: 15px; margin: 0; }
+    .graf-hlava select { font-size: 13px; padding: 4px 8px; }
+    .legenda { display: flex; gap: 14px; flex-wrap: wrap; font-size: 12px; color: var(--muted); margin-bottom: 8px; }
+    .legenda span { display: inline-flex; align-items: center; gap: 6px; }
+    .legenda i { width: 14px; height: 3px; border-radius: 2px; background: currentColor; display: inline-block; }
+    .rada { color: var(--svetla); }
+    :root[data-theme="dark"] .rada { color: var(--tmava); }
+    @media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) .rada { color: var(--tmava); } }
+    .graf svg { width: 100%; height: auto; display: block; }
+    .graf .osa { font-size: 10px; fill: var(--faint); text-anchor: end; }
+    .graf .mesic { font-size: 11px; fill: var(--faint); text-anchor: middle; }
+    .graf .mrizka { stroke: var(--line); }
+    .graf .zakladna { stroke: var(--border); }
+    .graf details { margin-top: 10px; font-size: 13px; }
+    .graf summary { cursor: pointer; color: var(--accent); }
+    .graf table { width: 100%; border-collapse: collapse; margin-top: 8px; font-size: 13px; }
+    .graf th, .graf td { padding: 5px 6px; text-align: right; border-bottom: 1px solid var(--line); white-space: nowrap; }
+    .graf th:first-child, .graf td:first-child { text-align: left; }
+    .graf th { color: var(--muted); font-weight: 600; }
 {% endblock %}
 
 {% block body %}
@@ -50,6 +72,56 @@
 
     {% if client %}
         <p style="color:var(--muted); font-size:14px;">Klient: <strong style="color:var(--text);">{{ client.name }}</strong></p>
+        {% if graf %}
+        <div class="card graf">
+            <div class="graf-hlava">
+                <h2>Vyúčtování podle druhu služby</h2>
+                <form method="get">
+                    {% if request.GET.client %}<input type="hidden" name="client" value="{{ request.GET.client }}">{% endif %}
+                    <select name="n" onchange="this.form.submit()" aria-label="Počet měsíců">
+                        <option value="6" {% if n == 6 %}selected{% endif %}>posledních 6 měsíců</option>
+                        <option value="12" {% if n == 12 %}selected{% endif %}>posledních 12 měsíců</option>
+                        <option value="24" {% if n == 24 %}selected{% endif %}>posledních 24 měsíců</option>
+                    </select>
+                </form>
+            </div>
+            <div class="legenda">
+                {% for r in graf.rady %}<span class="rada" style="--svetla:{{ r.svetla }}; --tmava:{{ r.tmava }};"><i></i>{{ r.nazev }}</span>{% endfor %}
+            </div>
+            {% localize off %}
+            <svg viewBox="0 0 {{ graf.sirka }} {{ graf.vyska }}" role="img" aria-label="Spojnicový graf vyúčtování podle druhu služby">
+                {% for g in graf.mrizka %}
+                    <line class="mrizka" x1="{{ graf.okraj_vlevo }}" y1="{{ g.y }}" x2="{{ graf.sirka }}" y2="{{ g.y }}" stroke-width="1" />
+                    <text class="osa" x="{{ graf.okraj_vlevo|add:'-8' }}" y="{{ g.popis_y }}">{{ g.popis }}</text>
+                {% endfor %}
+                <line class="zakladna" x1="{{ graf.okraj_vlevo }}" y1="{{ graf.zakladna }}" x2="{{ graf.sirka }}" y2="{{ graf.zakladna }}" stroke-width="1" />
+                {% for r in graf.rady %}
+                    <g class="rada" style="--svetla:{{ r.svetla }}; --tmava:{{ r.tmava }};">
+                        <polyline fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" points="{{ r.body_text }}" />
+                        {% for b in r.body %}
+                            <circle cx="{{ b.x }}" cy="{{ b.y }}" r="3" fill="currentColor"><title>{{ r.nazev }} {{ b.obdobi }}: {{ b.hodnota|floatformat:0 }} Kč</title></circle>
+                        {% endfor %}
+                    </g>
+                {% endfor %}
+                {% for p in graf.popisky %}
+                    <text class="mesic" x="{{ p.x }}" y="{{ graf.zakladna }}" dy="18">{{ p.text }}</text>
+                {% endfor %}
+            </svg>
+            {% endlocalize %}
+            <details>
+                <summary>Zobrazit částky v tabulce</summary>
+                <table>
+                    <thead><tr><th>Období</th>{% for t in graf.tridy %}<th>{{ t }}</th>{% endfor %}<th>Celkem</th></tr></thead>
+                    <tbody>
+                        {% for row in graf.tabulka %}
+                            <tr><td>{{ row.obdobi }}</td>{% for v in row.hodnoty %}<td>{{ v|floatformat:"2g" }} Kč</td>{% endfor %}<td><strong>{{ row.celkem|floatformat:"2g" }} Kč</strong></td></tr>
+                        {% endfor %}
+                    </tbody>
+                </table>
+                <p style="color:var(--muted); font-size:12px; margin:8px 0 0;">Částky bez DPH, jen položky účtované zvlášť (služby v paušálu jsou v něm už zahrnuté).</p>
+            </details>
+        </div>
+        {% endif %}
         <div class="card">
             {% for period in periods %}
                 <a class="period-row" href="{% url 'moje-vyuctovani-detail' period.pk %}{% if request.GET.client %}?client={{ request.GET.client }}{% endif %}">{{ period }}</a>

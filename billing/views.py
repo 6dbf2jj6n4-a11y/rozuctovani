@@ -90,10 +90,25 @@ def periods_list(request):
 
     periods = _obdobi_klienta(client) if client is not None else []
 
+    # Graf po Tridach za posledni N obdobi klienta - obdoba admin sestavy
+    # Grafy nákladů dle tříd. Viz billing/graf_klienta.py.
+    try:
+        n = int(request.GET.get("n", 12))
+    except ValueError:
+        n = 12
+    if n not in (6, 12, 24):
+        n = 12
+    graf = None
+    if client is not None:
+        from billing.graf_klienta import sestav_graf
+        graf = sestav_graf(client, reversed(list(periods[:n])))
+
     return render(request, "billing/periods_list.html", {
         "client": client,
         "all_clients": all_clients,
         "periods": periods,
+        "graf": graf,
+        "n": n,
     })
 
 
