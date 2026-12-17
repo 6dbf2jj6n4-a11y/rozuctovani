@@ -1773,13 +1773,25 @@ class ClientAdmin(PodlePronajimatele, ModelAdmin):
             plochy = [cu for cu in karta.card_units.all() if cu.unit.site_id in arealy]
             mesicne = (_nahoru(sum((cu.monthly_rent or Decimal("0") for cu in plochy), Decimal("0")))
                        - _nahoru(sum((cu.rent_not_invoiced or Decimal("0") for cu in plochy), Decimal("0"))))
-            smlouva = karta.contract
+            # Smlouva u Karty; kdyz neni pripojena, smlouva klienta platna
+            # k datu (v tomhle arealu nebo bez arealu). Bez smlouvy zbyde
+            # platnost Karty - ta ale casto zacina jen 1. 1. (karty se
+            # zakladaji po letech), proto se takove radky v Excelu oznaci.
+            smlouva = karta.contract or (
+                Contract.objects.filter(client_id=karta.client_id)
+                .filter(Q(site_id__in=arealy) | Q(site__isnull=True))
+                .filter(Q(valid_from__isnull=True) | Q(valid_from__lte=datum))
+                .filter(Q(valid_to__isnull=True) | Q(valid_to__gte=datum))
+                .order_by("-valid_from").first()
+            )
             od = (smlouva.valid_from if smlouva and smlouva.valid_from else karta.valid_from)
             do = (smlouva.valid_to if smlouva else karta.valid_to)
             n = najemci.setdefault(karta.client_id, {
                 "jmeno": karta.client.name, "plocha": Decimal("0"), "rocni": Decimal("0"),
-                "od": od, "do": do, "neurcita": do is None,
+                "od": od, "do": do, "neurcita": do is None, "bez_smlouvy": False,
             })
+            if smlouva is None:
+                n["bez_smlouvy"] = True
             n["plocha"] += sum((Decimal(str(cu.area_m2 or 0)) for cu in plochy), Decimal("0"))
             n["rocni"] += max(mesicne, Decimal("0")) * 12
             if od and (n["od"] is None or od < n["od"]):
@@ -1821,11 +1833,18 @@ class ClientAdmin(PodlePronajimatele, ModelAdmin):
             r = ws.max_row
             if n["neurcita"]:
                 ws.cell(r, 7, "doba neurčitá")
+            if n["bez_smlouvy"]:
+                for c in (6, 7):
+                    ws.cell(r, c).font = Font(italic=True, color="6B7280")
 
         ws.append(["Celkem", float(celkem_plocha), "CZK", float(celkem_najem), 1 if celkem_najem else 0, None, None])
         for bunka in ws[ws.max_row]:
             bunka.font = tucne
             bunka.border = Border(top=cara)
+        if any(n["bez_smlouvy"] for n in radky):
+            ws.append([])
+            ws.append(["Šedou kurzívou: smlouva není v evidenci zapsaná, uvedena platnost karty nájemce."])
+            ws.cell(ws.max_row, 1).font = Font(italic=True, color="6B7280")
 
         for r in range(4, ws.max_row + 1):
             ws.cell(r, 2).number_format = "#,##0.00"
