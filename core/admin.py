@@ -1734,8 +1734,9 @@ class ClientAdmin(PodlePronajimatele, ModelAdmin):
         - rocni najemne = FAKTUROVANE mesicni najemne x 12 (bez
           nefakturovane casti), mesic zaokrouhleny nahoru na koruny jako
           na fakture - sedi s ABRA
-        - smlouva OD/DO = Smlouva u Karty, bez Smlouvy platnost Karty;
-          prazdne DO = doba neurcita"""
+        - smlouva OD/DO = Smlouva u Karty (nebo smlouva klienta platna
+          k datu); bez zapsane Smlouvy zustane prazdne, DO bez konce =
+          doba neurcita"""
         import datetime as dt
         from decimal import ROUND_CEILING
 
@@ -1774,9 +1775,10 @@ class ClientAdmin(PodlePronajimatele, ModelAdmin):
             mesicne = (_nahoru(sum((cu.monthly_rent or Decimal("0") for cu in plochy), Decimal("0")))
                        - _nahoru(sum((cu.rent_not_invoiced or Decimal("0") for cu in plochy), Decimal("0"))))
             # Smlouva u Karty; kdyz neni pripojena, smlouva klienta platna
-            # k datu (v tomhle arealu nebo bez arealu). Bez smlouvy zbyde
-            # platnost Karty - ta ale casto zacina jen 1. 1. (karty se
-            # zakladaji po letech), proto se takove radky v Excelu oznaci.
+            # k datu (v tomhle arealu nebo bez arealu). Bez smlouvy zustane
+            # trvani prazdne - Daniel ho doplni pozdeji (platnost Karty
+            # neni datum smlouvy, karty se zakladaji po letech).
+            # Daniel 2026-12-17.
             smlouva = karta.contract or (
                 Contract.objects.filter(client_id=karta.client_id)
                 .filter(Q(site_id__in=arealy) | Q(site__isnull=True))
@@ -1784,22 +1786,20 @@ class ClientAdmin(PodlePronajimatele, ModelAdmin):
                 .filter(Q(valid_to__isnull=True) | Q(valid_to__gte=datum))
                 .order_by("-valid_from").first()
             )
-            od = (smlouva.valid_from if smlouva and smlouva.valid_from else karta.valid_from)
-            do = (smlouva.valid_to if smlouva else karta.valid_to)
             n = najemci.setdefault(karta.client_id, {
                 "jmeno": karta.client.name, "plocha": Decimal("0"), "rocni": Decimal("0"),
-                "od": od, "do": do, "neurcita": do is None, "bez_smlouvy": False,
+                "od": None, "do": None, "neurcita": False, "smlouva": False,
             })
-            if smlouva is None:
-                n["bez_smlouvy"] = True
+            if smlouva is not None:
+                n["smlouva"] = True
+                if smlouva.valid_from and (n["od"] is None or smlouva.valid_from < n["od"]):
+                    n["od"] = smlouva.valid_from
+                if smlouva.valid_to is None:
+                    n["neurcita"] = True
+                elif n["do"] is None or smlouva.valid_to > n["do"]:
+                    n["do"] = smlouva.valid_to
             n["plocha"] += sum((Decimal(str(cu.area_m2 or 0)) for cu in plochy), Decimal("0"))
             n["rocni"] += max(mesicne, Decimal("0")) * 12
-            if od and (n["od"] is None or od < n["od"]):
-                n["od"] = od
-            if do is None:
-                n["neurcita"] = True
-            elif n["do"] is None or do > n["do"]:
-                n["do"] = do
 
         radky = sorted(najemci.values(), key=lambda n: (-n["rocni"], n["jmeno"]))
         celkem_najem = sum((n["rocni"] for n in radky), Decimal("0"))
@@ -1830,21 +1830,13 @@ class ClientAdmin(PodlePronajimatele, ModelAdmin):
                 n["jmeno"], float(n["plocha"]), "CZK", float(n["rocni"]), podil,
                 n["od"], None if n["neurcita"] else n["do"],
             ])
-            r = ws.max_row
             if n["neurcita"]:
-                ws.cell(r, 7, "doba neurčitá")
-            if n["bez_smlouvy"]:
-                for c in (6, 7):
-                    ws.cell(r, c).font = Font(italic=True, color="6B7280")
+                ws.cell(ws.max_row, 7, "doba neurčitá")
 
         ws.append(["Celkem", float(celkem_plocha), "CZK", float(celkem_najem), 1 if celkem_najem else 0, None, None])
         for bunka in ws[ws.max_row]:
             bunka.font = tucne
             bunka.border = Border(top=cara)
-        if any(n["bez_smlouvy"] for n in radky):
-            ws.append([])
-            ws.append(["Šedou kurzívou: smlouva není v evidenci zapsaná, uvedena platnost karty nájemce."])
-            ws.cell(ws.max_row, 1).font = Font(italic=True, color="6B7280")
 
         for r in range(4, ws.max_row + 1):
             ws.cell(r, 2).number_format = "#,##0.00"
