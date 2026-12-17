@@ -69,4 +69,20 @@ jen na jeden radek a jinak se vypise na stranku.
         }
     </script>
 {% endif %}
+{% comment %}
+Export pro banku - prehled najemcu zvoleneho pronajimatele k datu
+(ClientAdmin.export_banka_view). GET formular, nic nemeni. Daniel 2026-12-17.
+{% endcomment %}
+<form method="get" action="{% url 'admin:core_client_export_banka' %}"
+      style="display:flex; flex-wrap:wrap; align-items:center; gap:12px; margin-bottom:16px;">
+    <button type="submit" class="rx-btn">
+        <span class="material-symbols-outlined md-18">table_view</span>
+        Export nájemců pro banku (Excel)
+    </button>
+    <label style="color:#999; font-size:13px; display:flex; align-items:center; gap:6px;">
+        stav k
+        <input type="date" name="k_datu" value="{% now 'Y-m-d' %}" style="padding:4px 6px; border:1px solid #9ca3af; border-radius:6px; background:transparent;">
+    </label>
+    <span style="color:#999; font-size:13px;">Plocha, roční fakturované nájemné, podíl a trvání smlouvy za zvoleného pronajímatele.</span>
+</form>
 {% include "admin/core/client/legenda.html" %}

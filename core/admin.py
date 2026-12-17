@@ -1715,8 +1715,136 @@ class ClientAdmin(PodlePronajimatele, ModelAdmin):
                 self.admin_site.admin_view(self.kontrola_rizik_view),
                 name="core_client_kontrola_rizik",
             ),
+            path(
+                "export-banka/",
+                self.admin_site.admin_view(self.export_banka_view),
+                name="core_client_export_banka",
+            ),
         ]
         return custom + urls
+
+    def export_banka_view(self, request):
+        """Prehled najemcu pro banku do Excelu - za zvoleneho pronajimatele
+        k zadanemu dni (vychozi dnes). Daniel 2026-12-17.
+
+        - nájemci = klienti s Kartou platnou k datu na plochach arealu
+          zvoleneho pronajimatele; sam pronajimatel (CALAMARI SE na svych
+          volnych plochach) se nepocita
+        - plocha = soucet vymer Ploch na tech Kartach (vymera z Karty)
+        - rocni najemne = FAKTUROVANE mesicni najemne x 12 (bez
+          nefakturovane casti), mesic zaokrouhleny nahoru na koruny jako
+          na fakture - sedi s ABRA
+        - smlouva OD/DO = Smlouva u Karty, bez Smlouvy platnost Karty;
+          prazdne DO = doba neurcita"""
+        import datetime as dt
+        from decimal import ROUND_CEILING
+
+        from django.db.models import Q
+        from django.http import HttpResponse
+        from django.utils.http import content_disposition_header
+        from openpyxl import Workbook
+        from openpyxl.styles import Alignment, Border, Font, PatternFill, Side
+
+        from core import pronajimatele
+
+        try:
+            datum = dt.date.fromisoformat(request.GET.get("k_datu", ""))
+        except ValueError:
+            datum = dt.date.today()
+        pronajimatel = pronajimatele.aktualni(request)
+        arealy = set(pronajimatele.id_arealu(request))
+
+        karty = (
+            ClientCard.objects
+            .filter(valid_from__lte=datum)
+            .filter(Q(valid_to__isnull=True) | Q(valid_to__gte=datum))
+            .filter(card_units__unit__site_id__in=arealy)
+            .exclude(client__is_landlord=True)
+            .distinct()
+            .select_related("client", "contract")
+            .prefetch_related("card_units__unit")
+        )
+
+        def _nahoru(castka):
+            return castka.quantize(Decimal("1"), rounding=ROUND_CEILING) if castka else Decimal("0")
+
+        najemci = {}
+        for karta in karty:
+            plochy = [cu for cu in karta.card_units.all() if cu.unit.site_id in arealy]
+            mesicne = (_nahoru(sum((cu.monthly_rent or Decimal("0") for cu in plochy), Decimal("0")))
+                       - _nahoru(sum((cu.rent_not_invoiced or Decimal("0") for cu in plochy), Decimal("0"))))
+            smlouva = karta.contract
+            od = (smlouva.valid_from if smlouva and smlouva.valid_from else karta.valid_from)
+            do = (smlouva.valid_to if smlouva else karta.valid_to)
+            n = najemci.setdefault(karta.client_id, {
+                "jmeno": karta.client.name, "plocha": Decimal("0"), "rocni": Decimal("0"),
+                "od": od, "do": do, "neurcita": do is None,
+            })
+            n["plocha"] += sum((Decimal(str(cu.area_m2 or 0)) for cu in plochy), Decimal("0"))
+            n["rocni"] += max(mesicne, Decimal("0")) * 12
+            if od and (n["od"] is None or od < n["od"]):
+                n["od"] = od
+            if do is None:
+                n["neurcita"] = True
+            elif n["do"] is None or do > n["do"]:
+                n["do"] = do
+
+        radky = sorted(najemci.values(), key=lambda n: (-n["rocni"], n["jmeno"]))
+        celkem_najem = sum((n["rocni"] for n in radky), Decimal("0"))
+        celkem_plocha = sum((n["plocha"] for n in radky), Decimal("0"))
+
+        wb = Workbook()
+        ws = wb.active
+        ws.title = "Nájemci"
+        nazev = pronajimatel.name if pronajimatel else ""
+        ws.append([f"Přehled nájemců – {nazev}, stav k {datum.day}. {datum.month}. {datum.year}"])
+        ws["A1"].font = Font(bold=True, size=13)
+        ws.append([])
+        hlavicka = ["Jméno nájemce", "Plocha (m²)", "Měna nájemného", "Roční nájemné v CZK",
+                    "Podíl nájemce na celk. nájemném (%)", "Trvání smlouvy OD", "Trvání smlouvy DO"]
+        ws.append(hlavicka)
+        tucne = Font(bold=True)
+        sedive = PatternFill("solid", fgColor="E5E7EB")
+        cara = Side(style="thin", color="9CA3AF")
+        for bunka in ws[3]:
+            bunka.font = tucne
+            bunka.fill = sedive
+            bunka.alignment = Alignment(wrap_text=True, vertical="center")
+            bunka.border = Border(bottom=cara)
+
+        for n in radky:
+            podil = float(n["rocni"] / celkem_najem) if celkem_najem else 0
+            ws.append([
+                n["jmeno"], float(n["plocha"]), "CZK", float(n["rocni"]), podil,
+                n["od"], None if n["neurcita"] else n["do"],
+            ])
+            r = ws.max_row
+            if n["neurcita"]:
+                ws.cell(r, 7, "doba neurčitá")
+
+        ws.append(["Celkem", float(celkem_plocha), "CZK", float(celkem_najem), 1 if celkem_najem else 0, None, None])
+        for bunka in ws[ws.max_row]:
+            bunka.font = tucne
+            bunka.border = Border(top=cara)
+
+        for r in range(4, ws.max_row + 1):
+            ws.cell(r, 2).number_format = "#,##0.00"
+            ws.cell(r, 4).number_format = "#,##0"
+            ws.cell(r, 5).number_format = "0.00%"
+            for c in (6, 7):
+                ws.cell(r, c).number_format = "d.m.yyyy"
+                ws.cell(r, c).alignment = Alignment(horizontal="right")
+        for sloupec, sirka in zip("ABCDEFG", (40, 12, 10, 18, 16, 14, 14)):
+            ws.column_dimensions[sloupec].width = sirka
+        ws.row_dimensions[3].height = 32
+        ws.freeze_panes = "A4"
+
+        response = HttpResponse(
+            content_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
+        response["Content-Disposition"] = content_disposition_header(
+            True, f"najemci_{nazev}_{datum.isoformat()}.xlsx")
+        wb.save(response)
+        return response
 
     def kontrola_rizik_view(self, request):
         """Tlacitko nad seznamem Klientu - totez, co mesicni prikaz
