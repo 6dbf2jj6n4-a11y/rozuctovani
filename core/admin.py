@@ -1763,7 +1763,7 @@ class ClientAdmin(PodlePronajimatele, ModelAdmin):
             .exclude(client__is_landlord=True)
             .distinct()
             .select_related("client", "contract")
-            .prefetch_related("card_units__unit")
+            .prefetch_related("card_units__unit__site")
         )
 
         def _nahoru(castka):
@@ -1789,6 +1789,7 @@ class ClientAdmin(PodlePronajimatele, ModelAdmin):
             n = najemci.setdefault(karta.client_id, {
                 "jmeno": karta.client.name, "plocha": Decimal("0"), "rocni": Decimal("0"),
                 "od": None, "do": None, "neurcita": False, "smlouva": False,
+                "strediska": set(),
             })
             if smlouva is not None:
                 n["smlouva"] = True
@@ -1800,6 +1801,7 @@ class ClientAdmin(PodlePronajimatele, ModelAdmin):
                     n["do"] = smlouva.valid_to
             n["plocha"] += sum((Decimal(str(cu.area_m2 or 0)) for cu in plochy), Decimal("0"))
             n["rocni"] += max(mesicne, Decimal("0")) * 12
+            n["strediska"].update(cu.unit.site.name for cu in plochy)
 
         radky = sorted(najemci.values(), key=lambda n: (-n["rocni"], n["jmeno"]))
         celkem_najem = sum((n["rocni"] for n in radky), Decimal("0"))
@@ -1812,7 +1814,7 @@ class ClientAdmin(PodlePronajimatele, ModelAdmin):
         ws.append([f"Přehled nájemců – {nazev}, stav k {datum.day}. {datum.month}. {datum.year}"])
         ws["A1"].font = Font(bold=True, size=13)
         ws.append([])
-        hlavicka = ["Jméno nájemce", "Plocha (m²)", "Měna nájemného", "Roční nájemné v CZK",
+        hlavicka = ["Jméno nájemce", "Středisko", "Plocha (m²)", "Měna nájemného", "Roční nájemné v CZK",
                     "Podíl nájemce na celk. nájemném (%)", "Trvání smlouvy OD", "Trvání smlouvy DO"]
         ws.append(hlavicka)
         tucne = Font(bold=True)
@@ -1827,25 +1829,25 @@ class ClientAdmin(PodlePronajimatele, ModelAdmin):
         for n in radky:
             podil = float(n["rocni"] / celkem_najem) if celkem_najem else 0
             ws.append([
-                n["jmeno"], float(n["plocha"]), "CZK", float(n["rocni"]), podil,
+                n["jmeno"], ", ".join(sorted(n["strediska"])), float(n["plocha"]), "CZK", float(n["rocni"]), podil,
                 n["od"], None if n["neurcita"] else n["do"],
             ])
             if n["neurcita"]:
-                ws.cell(ws.max_row, 7, "doba neurčitá")
+                ws.cell(ws.max_row, 8, "doba neurčitá")
 
-        ws.append(["Celkem", float(celkem_plocha), "CZK", float(celkem_najem), 1 if celkem_najem else 0, None, None])
+        ws.append(["Celkem", None, float(celkem_plocha), "CZK", float(celkem_najem), 1 if celkem_najem else 0, None, None])
         for bunka in ws[ws.max_row]:
             bunka.font = tucne
             bunka.border = Border(top=cara)
 
         for r in range(4, ws.max_row + 1):
-            ws.cell(r, 2).number_format = "#,##0.00"
-            ws.cell(r, 4).number_format = "#,##0"
-            ws.cell(r, 5).number_format = "0.00%"
-            for c in (6, 7):
+            ws.cell(r, 3).number_format = "#,##0.00"
+            ws.cell(r, 5).number_format = "#,##0"
+            ws.cell(r, 6).number_format = "0.00%"
+            for c in (7, 8):
                 ws.cell(r, c).number_format = "d.m.yyyy"
                 ws.cell(r, c).alignment = Alignment(horizontal="right")
-        for sloupec, sirka in zip("ABCDEFG", (40, 12, 10, 18, 16, 14, 14)):
+        for sloupec, sirka in zip("ABCDEFGH", (40, 11, 12, 10, 18, 16, 14, 14)):
             ws.column_dimensions[sloupec].width = sirka
         ws.row_dimensions[3].height = 32
         ws.freeze_panes = "A4"
