@@ -19,12 +19,26 @@ PAUZA = 0.2
 
 
 def platce_dph_z_ares(company):
-    """True/False podle registrace k DPH v ARES, None kdyz to ARES neuvadi."""
-    if company.get("dic_skupina") or company.get("dph_stav") == "AKTIVNI":
-        return True
+    """True/False = je/neni platce DPH, None = nevime (nic neprepisovat).
+
+    ARES (stavZdrojeDph) hlasi AKTIVNI u kazdeho, kdo ma DIC - i u
+    IDENTIFIKOVANE OSOBY, ktera platcem neni a DPH odecitat nemuze
+    (Andele Stromu zivota). Proto se kazde AKTIVNI overi v registru
+    platcu DPH Financni spravy (core.dph_registry): platce tam ma
+    nespolehlivyPlatce ANO/NE, identifikovana osoba NENALEZEN.
+    Daniel 2026-12-19."""
+    from core.dph_registry import lookup_vat_payer
+
+    if company.get("dic_skupina"):
+        return True  # clen skupiny DPH - platcem je skupina
     if company.get("dph_stav") in ("NEEXISTUJICI", "HISTORICKY"):
         return False
-    return None
+    if company.get("dph_stav") != "AKTIVNI":
+        return None
+    registr = lookup_vat_payer(company.get("dic") or "")
+    if registr is None:
+        return None  # registr nedostupny - radsi nic nehlasit
+    return registr.get("nespolehlivy_platce") in ("ANO", "NE")
 
 
 def zkontrolovat(dry_run=False, pauza=PAUZA):
