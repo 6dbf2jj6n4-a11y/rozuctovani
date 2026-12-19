@@ -59,6 +59,14 @@ class Command(BaseCommand):
             jmena = [c.name for c in vysledek["vyresene_insolvence"]]
             self.stdout.write(self.style.WARNING("\nInsolvenční řízení už není aktivní (bylo) u: " + ", ".join(jmena)))
 
+        if vysledek["zmeny_dph"]:
+            self.stdout.write(self.style.ERROR(
+                f"\nZMĚNA plátcovství DPH podle ARES u {len(vysledek['zmeny_dph'])} klientů "
+                "(neuloženo - potvrď v adminu tlačítkem Zkontrolovat rizika):"))
+            for z in vysledek["zmeny_dph"]:
+                stav = "nově PLÁTCE" if z["platce"] else "už NENÍ plátce"
+                self.stdout.write(f"  {z['client'].name}: {stav} {z['dic']}")
+
         if vysledek["bez_provozovny"]:
             self.stdout.write(f"\nInformativně - OSVČ bez aktivní provozovny (RŽP, {len(vysledek['bez_provozovny'])}):")
             for client, zanikle in vysledek["bez_provozovny"]:

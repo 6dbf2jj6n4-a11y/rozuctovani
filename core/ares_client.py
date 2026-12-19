@@ -93,6 +93,11 @@ def lookup_company(ico):
         "dic": data.get("dic") or "",
         "insolvence_stav": (data.get("seznamRegistraci") or {}).get("stavZdrojeIr"),
         "pravni_forma": data.get("pravniForma") or "",
+        # Registrace k DPH: stavZdrojeDph "AKTIVNI" = platce, "NEEXISTUJICI"
+        # / "HISTORICKY" = neni (uz neni), None = nezname. Clen skupiny DPH
+        # ma vlastni DIC prazdne a skupinove v dicSkDph. Daniel 2026-12-19.
+        "dph_stav": (data.get("seznamRegistraci") or {}).get("stavZdrojeDph"),
+        "dic_skupina": data.get("dicSkDph") or "",
     }
     sidlo = data.get("sidlo") or {}
     result["street"], result["street_number"] = ulice_a_cislo(sidlo)

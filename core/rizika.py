@@ -18,6 +18,15 @@ from core.models import Client
 PAUZA = 0.2
 
 
+def platce_dph_z_ares(company):
+    """True/False podle registrace k DPH v ARES, None kdyz to ARES neuvadi."""
+    if company.get("dic_skupina") or company.get("dph_stav") == "AKTIVNI":
+        return True
+    if company.get("dph_stav") in ("NEEXISTUJICI", "HISTORICKY"):
+        return False
+    return None
+
+
 def zkontrolovat(dry_run=False, pauza=PAUZA):
     """Projde aktivni klienty s ICO a vrati nalezena rizika.
 
@@ -33,6 +42,7 @@ def zkontrolovat(dry_run=False, pauza=PAUZA):
     vyresene_insolvence = []  # client
     bez_provozovny = []      # (client, pocet_zaniklych)
     nenalezeno = []          # client
+    zmeny_dph = []           # {client, platce, dic} - jen hlaseni, neuklada se
 
     for client in clients:
         company = lookup_company(client.ico)
@@ -64,6 +74,16 @@ def zkontrolovat(dry_run=False, pauza=PAUZA):
                 client.insolvency_status = new_status
                 client.save(update_fields=["insolvency_status"])
 
+        # 3) platce DPH - zmena meni fakturaci najmu (najem + DPH) i koeficient
+        # DPH, proto se NEUKLADA sama: vypise se a Daniel ji potvrdi
+        # (ClientAdmin.ulozit_dph_view). Daniel 2026-12-19 (KJO EU).
+        platce = platce_dph_z_ares(company)
+        if platce is not None and platce != client.vat_payer:
+            zmeny_dph.append({
+                "client": client, "platce": platce,
+                "dic": company.get("dic") or company.get("dic_skupina") or "",
+            })
+
         # 3) OSVC - informativni pohled do zivnostenskeho rejstriku
         if company.get("pravni_forma") == PRAVNI_FORMA_OSVC:
             trade = lookup_trade_register(client.ico)
@@ -82,9 +102,10 @@ def zkontrolovat(dry_run=False, pauza=PAUZA):
         "vyresene_insolvence": vyresene_insolvence,
         "bez_provozovny": bez_provozovny,
         "nenalezeno": nenalezeno,
+        "zmeny_dph": zmeny_dph,
     }
 
 
 def je_neco_k_reseni(vysledek):
     """Nasla kontrola neco, co chce reakci? (nove riziko, ne jen stav)"""
-    return bool(vysledek["nove_likvidace"] or vysledek["nove_insolvence"])
+    return bool(vysledek["nove_likvidace"] or vysledek["nove_insolvence"] or vysledek["zmeny_dph"])

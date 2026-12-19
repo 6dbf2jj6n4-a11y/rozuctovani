@@ -1716,6 +1716,11 @@ class ClientAdmin(PodlePronajimatele, ModelAdmin):
                 name="core_client_kontrola_rizik",
             ),
             path(
+                "ulozit-dph/",
+                self.admin_site.admin_view(self.ulozit_dph_view),
+                name="core_client_ulozit_dph",
+            ),
+            path(
                 "export-banka/",
                 self.admin_site.admin_view(self.export_banka_view),
                 name="core_client_export_banka",
@@ -1894,6 +1899,50 @@ class ClientAdmin(PodlePronajimatele, ModelAdmin):
             **vysledek,
         }
         return render(request, "admin/core/client/kontrola_rizik.html", context)
+
+    def ulozit_dph_view(self, request):
+        """Potvrzeni zmen platcovstvi DPH z Kontroly rizik. U vybranych
+        klientu se ARES zepta znovu (vysledek kontroly mohl zastarat)
+        a ulozi se, co rika ted; DIC se doplni, kdyz chybi. Zmena se
+        zapise do historie klienta. Daniel 2026-12-19."""
+        import time
+
+        from django.core.exceptions import PermissionDenied
+        from django.shortcuts import redirect
+
+        from core.ares_client import lookup_company
+
+        if not self.has_change_permission(request):
+            raise PermissionDenied
+        if request.method != "POST":
+            return redirect("admin:core_client_changelist")
+
+        ulozeno = []
+        for pk in request.POST.getlist("dph"):
+            client = Client.objects.filter(pk=pk).exclude(ico="").first()
+            if client is None:
+                continue
+            company = lookup_company(client.ico)
+            time.sleep(rizika.PAUZA)
+            platce = rizika.platce_dph_z_ares(company) if company else None
+            if platce is None or platce == client.vat_payer:
+                continue
+            pole = ["vat_payer"]
+            client.vat_payer = platce
+            dic = company.get("dic") or company.get("dic_skupina") or ""
+            if platce and dic and not client.dic:
+                client.dic = dic
+                pole.append("dic")
+            client.save(update_fields=pole)
+            stav = "plátce DPH" if platce else "neplátce DPH"
+            self.log_change(request, client, f"Podle ARES změněno na {stav} (kontrola rizik).")
+            ulozeno.append(f"{client.name} → {stav}")
+
+        if ulozeno:
+            self.message_user(request, "Uloženo plátcovství DPH: " + "; ".join(ulozeno), messages.SUCCESS)
+        else:
+            self.message_user(request, "Nic se neuložilo – ARES teď hlásí stejný stav, jaký máme.", messages.INFO)
+        return redirect("admin:core_client_changelist")
 
     def report_kontakty_view(self, request):
         """Report (Reporty v menu): jednoduchy seznam aktivnich klientu

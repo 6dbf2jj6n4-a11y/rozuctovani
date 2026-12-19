@@ -58,6 +58,40 @@ stav a informativni poznamky.
         </ul>
     {% endif %}
 
+    {% if zmeny_dph %}
+        <h2 style="color:#dc2626; font-size:16px; margin:24px 0 8px;">
+            Změna plátcovství DPH podle ARES ({{ zmeny_dph|length }})
+        </h2>
+        <p style="color:#999; font-size:13px; margin-bottom:8px;">
+            Zatím se nic neuložilo. Plátcovství mění fakturaci nájmu (nájemné + DPH)
+            i koeficient DPH, proto ho potvrď. Uloží se jen zaškrtnutí klienti
+            a změna se zapíše do jejich historie.
+        </p>
+        <form method="post" action="{% url 'admin:core_client_ulozit_dph' %}">
+            {% csrf_token %}
+            <ul style="font-size:14px; line-height:1.9; list-style:none; padding-left:0;">
+                {% for z in zmeny_dph %}
+                    <li>
+                        <label style="display:inline-flex; align-items:center; gap:8px; cursor:pointer;">
+                            <input type="checkbox" name="dph" value="{{ z.client.pk|stringformat:'d' }}" checked>
+                            <a href="{% url 'admin:core_client_change' z.client.pk %}">{{ z.client.name }}</a>
+                        </label>
+                        {% if z.platce %}
+                            <strong>nově plátce DPH</strong>
+                        {% else %}
+                            <strong>už není plátce DPH</strong>
+                        {% endif %}
+                        <span style="color:#999;">(IČO {{ z.client.ico }}{% if z.dic %}, DIČ {{ z.dic }}{% endif %})</span>
+                    </li>
+                {% endfor %}
+            </ul>
+            <button type="submit" class="rx-btn rx-btn-primary" style="margin-top:6px;">Uložit plátcovství u vybraných</button>
+        </form>
+        <p style="color:#999; font-size:13px; margin-top:8px;">
+            Faktury za nájem v ABRA se tím samy nezmění – u nových plátců zkontroluj nájemné od dalšího měsíce.
+        </p>
+    {% endif %}
+
     {% if vyresene_insolvence %}
         <h2 style="color:#ca8a04; font-size:16px; margin:24px 0 8px;">
             Insolvenční řízení už není aktivní ({{ vyresene_insolvence|length }})
@@ -116,7 +150,7 @@ stav a informativni poznamky.
     {% endif %}
 
     <p style="color:#999; font-size:13px; margin-top:28px;">
-        Zkontrolováno {{ zkontrolovano }} aktivních klientů s IČO.
+        Zkontrolováno {{ zkontrolovano }} aktivních klientů s IČO (likvidace, insolvence, plátcovství DPH).
     </p>
 
     <p style="margin-top:20px;">
