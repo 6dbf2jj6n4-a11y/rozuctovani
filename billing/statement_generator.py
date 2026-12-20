@@ -348,6 +348,15 @@ def build_statement_data(client, period):
                     # surcharge_split). U starsich obdobi, spocitanych jeste
                     # pred zavedenim rozpadu, tahle pole v calc_detail nejsou -
                     # zustanou None a v PDF se proste neukazou.
+                    # Pausal na radku se spotrebou (PELUS: podil na spotrebe
+                    # + pausal 1 125 Kc) - jednotky x cena by bez nej nedaly
+                    # castku. Jen u radku se spotrebou a jen u spocitanych
+                    # po v411 (drive tam byly m2). Daniel 2026-12-20.
+                    "pausal": (
+                        _dec(line.calc_detail, "fixed_amount")
+                        if line.share is not None and line.calc_detail.get("unit_of_measure") != "m²"
+                        and (_dec(line.calc_detail, "fixed_amount") or 0) > 0 else None
+                    ),
                     "base_price_per_unit": _dec(line.calc_detail, "base_price_per_unit"),
                     "own_amount": _dec(line.calc_detail, "own_amount"),
                     "surcharge_units": _dec(line.calc_detail, "surcharge_units"),
@@ -452,6 +461,14 @@ def generate_client_statement_pdf(client, period, output_path):
                     )
                     sub_row.append(_fmt_czk(sub_amount))
                     rows.append(sub_row)
+
+            if line["pausal"]:
+                detail_row_indexes.append(len(rows))
+                sub_row = ["     z toho paušál"]
+                if show_card_column:
+                    sub_row.append("")
+                sub_row += ["", "", _fmt_czk(line["pausal"])]
+                rows.append(sub_row)
 
         filler = [""] * (2 + (1 if show_card_column else 0))
         rows.append(["Mezisoučet"] + filler + [_fmt_czk(cls["subtotal"])])

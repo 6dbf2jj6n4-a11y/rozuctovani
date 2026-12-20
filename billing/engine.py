@@ -1111,7 +1111,13 @@ def calculate_period(period, site=None):
                 unit_of_measure = None
                 split = None
                 meridla = []
-                if fixed_units_radku is not None:
+                # Radek se spotrebou ukazuje spotrebu (kWh x cena), i kdyz ma
+                # karta navic pausal "Plocha x cena/m2" - m2 jen u radku, ktery
+                # je CISTE pausal. Drive vyhraly m2 a PELUS/KYSLIK/NORVITT
+                # meli u elektriny m2 a 300 Kc misto kWh. Pausal se ve
+                # vyuctovani ukaze zvlast (calc_detail fixed_amount,
+                # billing/statement_generator.py). Daniel 2026-12-20.
+                if fixed_units_radku is not None and not (share is not None and total_consumption):
                     units = fixed_units_radku
                     price_per_unit = fixed_price_per_unit.get(card_id)
                     unit_of_measure = "m²"

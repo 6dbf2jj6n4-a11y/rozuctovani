@@ -137,6 +137,12 @@
                                 <td class="amount">{{ line.surcharge_amount|kc }}</td>
                             </tr>
                         {% endif %}
+                        {% if line.pausal %}
+                            <tr class="rozpad">
+                                <td>↳ z toho paušál</td>
+                                <td class="amount">{{ line.pausal|kc }}</td>
+                            </tr>
+                        {% endif %}
                     {% endfor %}
                     <tr class="subtotal">
                         <td>Mezisoučet</td>
