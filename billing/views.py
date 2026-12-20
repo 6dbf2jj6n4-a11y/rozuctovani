@@ -101,7 +101,10 @@ def periods_list(request):
     graf = None
     if client is not None:
         from billing.graf_klienta import sestav_graf
-        graf = sestav_graf(client, reversed(list(periods[:n])))
+        # Jen uzavrena obdobi - otevrene se jeste muze prepocitat a klient
+        # by v grafu videl rozpracovana cisla. Daniel 2026-12-20.
+        uzavrena = [p for p in periods if p.status == Period.Status.CLOSED][:n]
+        graf = sestav_graf(client, reversed(uzavrena))
 
     return render(request, "billing/periods_list.html", {
         "client": client,
