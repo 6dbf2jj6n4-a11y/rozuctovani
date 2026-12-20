@@ -10,6 +10,10 @@ dělá billing/engine.py u ostatních položek.
 Srovnává se s částkou bez DPH (sumZklCelkem) - naše nájemné je bez
 DPH, ta se podle smlouvy připočítává až na faktuře.
 
+Faktury se čtou přes core/ucetnictvi.py z účetního systému pronajímatele
+(Nastavení → Napojení na účetnictví) - ABRA Flexi, nebo MyÚčto. Název
+příkazu zůstal kvůli zvyku. Daniel 2026-12-20.
+
 Použití:
   python manage.py porovnat_najem_flexi 06/2026
   python manage.py porovnat_najem_flexi 06/2026 --vynechat-areal DV
@@ -19,7 +23,7 @@ from decimal import Decimal
 
 from django.core.management.base import BaseCommand, CommandError
 
-from core.flexi_client import FlexiAPIError, FlexiClient
+from core import ucetnictvi
 from core.models import ClientCard, Period, Site
 
 
@@ -53,7 +57,7 @@ def _card_rent_for_period(card, period):
 
 
 class Command(BaseCommand):
-    help = "Porovná faktury 'nájem MM/YYYY' z Flexi s naším vyúčtováním nájemného za stejné období."
+    help = "Porovná faktury 'nájem MM/YYYY' z účetnictví (ABRA Flexi / MyÚčto) s naším vyúčtováním nájemného za stejné období."
 
     def add_arguments(self, parser):
         parser.add_argument("period", type=str, help="MM/YYYY, např. 06/2026")
@@ -83,24 +87,19 @@ class Command(BaseCommand):
         popis = f"nájem {month:02d}/{year}"
 
         try:
-            flexi_client = FlexiClient()
-            invoices = flexi_client.list_records(
-                "faktura-vydana",
-                filter_expr=f"popis = '{popis}'",
-                extra_params={"limit": 0, "detail": "full"},
-            )
-        except KeyError as e:
-            raise CommandError(f"Chybí env proměnná {e} (FLEXI_URL, FLEXI_COMPANY, FLEXI_USER, FLEXI_PASS)")
-        except FlexiAPIError as e:
-            raise CommandError(f"Flexi API chyba {e.status_code}: {e.response_body}")
+            system = ucetnictvi.pro_prikaz()
+            invoices = system.vydane_faktury(popis)
+        except ucetnictvi.UcetniSystemError as e:
+            raise CommandError(str(e))
+        zkratka = system.zkratka
 
         flexi_by_client = {}
         for inv in invoices:
-            name = inv.get("nazFirmy") or (inv.get("firma@showAs") or "").split(":", 1)[-1].strip()
+            name = inv.partner
             key = _normalize(name)
             entry = flexi_by_client.setdefault(key, {"name": name, "bez_dph": 0.0, "vc_dph": 0.0, "count": 0})
-            entry["bez_dph"] += float(inv.get("sumZklCelkem") or 0)
-            entry["vc_dph"] += float(inv.get("sumCelkem") or 0)
+            entry["bez_dph"] += float(inv.zaklad)
+            entry["vc_dph"] += float(inv.celkem)
             entry["count"] += 1
 
         cards = ClientCard.objects.select_related("client").prefetch_related("card_units__unit__site")
@@ -121,9 +120,9 @@ class Command(BaseCommand):
         )
 
         vynechano_info = f", vynechán areál {vynechany_site.name}" if vynechany_site else ""
-        self.stdout.write(f"Srovnání nájemného za {period} - Flexi (popis '{popis}', {len(invoices)} faktur){vynechano_info} vs. vyúčtování\n")
+        self.stdout.write(f"Srovnání nájemného za {period} - {zkratka} (popis '{popis}', {len(invoices)} faktur){vynechano_info} vs. vyúčtování\n")
         self.stdout.write(
-            f"{'Klient':<40}{'Naše (Kč)':>14}{'Flexi bez DPH':>16}{'Flexi vč. DPH':>16}{'Rozdíl':>14}"
+            f"{'Klient':<40}{'Naše (Kč)':>14}{zkratka + ' bez DPH':>16}{zkratka + ' vč. DPH':>16}{'Rozdíl':>14}"
         )
         self.stdout.write("-" * 100)
 
@@ -144,7 +143,7 @@ class Command(BaseCommand):
             if our is None:
                 flag = "<- chybí v našem vyúčtování"
             elif flx is None:
-                flag = "<- chybí ve Flexi"
+                flag = f"<- chybí {system.v_systemu}"
             elif abs(diff) > 2:
                 flag = "<- NESEDÍ"
             if flag:

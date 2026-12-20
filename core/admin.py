@@ -4642,10 +4642,14 @@ class PeriodAdmin(ModelAdmin):
         2026-09-25."""
         from core.podkladove_faktury import propojit
 
-        if NapojeniUcetnictvi.nacti().system != NapojeniUcetnictvi.System.ABRA_FLEXI:
+        # Podkladove faktury umi zatim jen ABRA (mapovani dodavatelu podle
+        # kodu v ABRA - import_naklady_flexi.MAPOVANI). Daniel 2026-12-20.
+        napojeni = NapojeniUcetnictvi.nacti(pronajimatele.aktualni(request))
+        if napojeni.system != NapojeniUcetnictvi.System.ABRA_FLEXI:
             self.message_user(
-                request, "Účetní systém není ABRA Flexi - podkladové faktury se nahrávají ručně "
-                "v Nastavení → Podkladové faktury.", level=messages.WARNING)
+                request, f"Účetní systém je {napojeni.get_system_display()} – podkladové faktury "
+                "se z něj zatím nedotahují, nahrávají se ručně v Nastavení → Podkladové faktury.",
+                level=messages.WARNING)
             return
         vybrana = {str(p) for p in queryset}
         od = min((p.year, p.month) for p in queryset)
@@ -5931,51 +5935,43 @@ class PodkladovaFakturaAdmin(PodlePronajimatele, ModelAdmin):
 
 @admin.register(NapojeniUcetnictvi)
 class NapojeniUcetnictviAdmin(ModelAdmin):
-    """Jediny zaznam, jako Nastaveni rozuctovani. Pristupove udaje k ABRA
-    jsou v promennych prostredi (Railway), tady se jen ukaze, jestli
-    spojeni funguje."""
-    fields = ("system", "stav_spojeni")
+    """Jeden zaznam za pronajimatele (do 2026-12 jediny pro celou aplikaci).
+    Pristupove udaje jsou v promennych prostredi (Railway), tady se jen
+    ukaze, jestli spojeni funguje. Daniel 2026-12-20."""
+    list_display = ("pronajimatel", "system")
+    fields = ("pronajimatel", "system", "myucto_url", "token_promenna", "stav_spojeni")
     readonly_fields = ("stav_spojeni",)
-
-    def has_add_permission(self, request):
-        return not NapojeniUcetnictvi.objects.exists()
+    conditional_fields = {
+        "myucto_url": "system == 'myucto'",
+        "token_promenna": "system == 'myucto'",
+    }
 
     def has_delete_permission(self, request, obj=None):
         return False
 
-    def changelist_view(self, request, extra_context=None):
-        from django.shortcuts import redirect
-        from django.urls import reverse
+    def get_readonly_fields(self, request, obj=None):
+        # Pronajimatel se po zalozeni nemeni - zaznam patri jemu.
+        if obj is not None and obj.pronajimatel_id:
+            return ("pronajimatel", "stav_spojeni")
+        return self.readonly_fields
 
-        zaznam = NapojeniUcetnictvi.objects.first()
-        if zaznam is None:
-            zaznam = NapojeniUcetnictvi()
-            zaznam.save()
-        return redirect(reverse("admin:core_napojeniucetnictvi_change", args=[zaznam.pk]))
-
-    @admin.display(description="Spojení s ABRA")
+    @admin.display(description="Spojení")
     def stav_spojeni(self, obj):
-        """Zkusi ABRA pri kazdem otevreni stranky - jeden maly dotaz."""
-        import os
-
+        """Zkusi ucetni system pri kazdem otevreni stranky - jeden maly dotaz."""
         from django.utils.html import format_html
 
-        from core.flexi_client import FlexiClient
+        from core import ucetnictvi
 
-        if obj is None or obj.system != NapojeniUcetnictvi.System.ABRA_FLEXI:
-            return "— (faktury se nahrávají ručně)"
-        chybi = [k for k in ("FLEXI_URL", "FLEXI_COMPANY", "FLEXI_USER", "FLEXI_PASS")
-                 if not os.environ.get(k)]
-        if chybi:
-            return format_html(
-                '<span style="color:#dc2626;">✗ Na serveru chybí proměnné: {}</span>', ", ".join(chybi))
+        system = ucetnictvi.pro_napojeni(obj) if obj is not None and obj.pk else None
+        if system is None:
+            if obj is not None and obj.pk:
+                return "— (faktury se nahrávají ručně)"
+            return "— (ukáže se po uložení)"
         try:
-            FlexiClient().list_records("faktura-prijata", extra_params={"limit": "1"})
+            popis = system.over_spojeni()
         except Exception as exc:
-            return format_html('<span style="color:#dc2626;">✗ ABRA neodpovídá: {}</span>', str(exc)[:200])
-        return format_html(
-            '<span style="color:#16a34a;">✓ Spojení funguje</span> – {} / firma {} / uživatel {}',
-            os.environ["FLEXI_URL"], os.environ["FLEXI_COMPANY"], os.environ["FLEXI_USER"])
+            return format_html('<span style="color:#dc2626;">✗ {}</span>', str(exc)[:300])
+        return format_html('<span style="color:#16a34a;">✓ Spojení funguje</span> – {}', popis)
 
 
 @admin.register(CostEntry)

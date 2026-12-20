@@ -2784,28 +2784,51 @@ def _cesta_podkladove_faktury(instance, filename):
 
 
 class NapojeniUcetnictvi(models.Model):
-    """Odkud se berou podkladove faktury dodavatelu pro klientsky portal -
-    jediny zaznam pro celou aplikaci.
+    """Napojeni na ucetni system - jeden zaznam za pronajimatele (kazdy
+    muze uctovat jinde: CALAMARI SE v ABRA Flexi, pozdeji treba MyUcto).
 
-    ABRA Flexi: faktury se dotahuji tlacitkem u Obdobi a PDF se zkopiruje
-    na R2. Jiny system: faktury se nahravaji rucne v Podkladovych
-    fakturach. V obou pripadech portal cte PDF z R2, takze na ucetnim
-    systemu nezavisi - kdyby se ABRA jednou zrusila, stare faktury
-    v portalu zustanou. Pristupove udaje k ABRA (FLEXI_URL, FLEXI_COMPANY,
-    FLEXI_USER, FLEXI_PASS) jsou v promennych prostredi na Railway, ne
-    tady - hesla do databaze nepatri. Viz Daniel 2026-09-25."""
+    Odtud se bere, s cim se porovnavaji vydane faktury (porovnat_energie_flexi,
+    porovnat_najem_flexi - core/ucetnictvi.py) a odkud se dotahuji podkladove
+    faktury dodavatelu pro klientsky portal (zatim jen z ABRA; jinak se
+    nahravaji rucne). Portal cte PDF z R2, takze na ucetnim systemu
+    nezavisi.
+
+    Pristupove udaje do databaze nepatri (Daniel 2026-09-25): ABRA ma
+    FLEXI_URL, FLEXI_COMPANY, FLEXI_USER, FLEXI_PASS v promennych na
+    Railway, MyUcto token v promenne, jejiz NAZEV je v poli token_promenna.
+
+    Do 2026-12 to byl jediny zaznam pro celou aplikaci (pk=1); migrace 0126
+    ho priradila pronajimateli arealu FM/NJ. Pronajimatel bez zaznamu =
+    zadny ucetni system (faktury rucne). Daniel 2026-12-20."""
 
     class System(models.TextChoices):
-        ABRA_FLEXI = "abra_flexi", "ABRA Flexi – faktury se dotahují z účetnictví"
-        RUCNE = "rucne", "Jiný systém – faktury se nahrávají ručně"
+        ABRA_FLEXI = "abra_flexi", "ABRA Flexi"
+        MYUCTO = "myucto", "MyÚčto (zatím jen čtení faktur)"
+        RUCNE = "rucne", "Žádný – faktury se nahrávají ručně"
 
+    pronajimatel = models.OneToOneField(
+        "Client", null=True, on_delete=models.PROTECT, related_name="napojeni_ucetnictvi",
+        verbose_name="Pronajímatel", limit_choices_to={"is_landlord": True},
+    )
     system = models.CharField(
         "Účetní systém", max_length=20, choices=System.choices, default=System.ABRA_FLEXI,
         help_text=(
-            "ABRA Flexi: u Období akce „Dotáhnout podkladové faktury z ABRA“ "
-            "faktury najde, propojí s položkami a PDF zkopíruje do úložiště.\n"
-            "Jiný systém: faktury se přidávají ručně v Nastavení → Podkladové "
-            "faktury (nahraje se PDF). Ručně jde přidat i s ABRA, třeba pelety."
+            "ABRA Flexi: porovnání faktur s vyúčtováním a u Období akce „Dotáhnout "
+            "podkladové faktury z ABRA“.\n"
+            "MyÚčto: zatím jen porovnání vydaných faktur; podkladové faktury se "
+            "nahrávají ručně v Nastavení → Podkladové faktury.\n"
+            "Ručně jde podkladovou fakturu přidat vždy, třeba pelety."
+        ),
+    )
+    myucto_url = models.URLField(
+        "Adresa MyÚčta", default="https://myucto.cz", blank=True,
+        help_text="Jen u vlastní instalace MyÚčta je potřeba změnit.",
+    )
+    token_promenna = models.CharField(
+        "Proměnná s API tokenem", max_length=60, default="MYUCTO_TOKEN", blank=True,
+        help_text=(
+            "Název proměnné na Railway, ve které je API token MyÚčta (Firma → API "
+            "tokeny, stačí oprávnění „čtení“). Token sám se sem nepíše."
         ),
     )
 
@@ -2814,18 +2837,20 @@ class NapojeniUcetnictvi(models.Model):
         verbose_name_plural = "Napojení na účetnictví"
 
     def __str__(self):
-        return "Napojení na účetnictví"
-
-    def save(self, *args, **kwargs):
-        self.pk = 1
-        super().save(*args, **kwargs)
+        return f"{self.pronajimatel or 'Bez pronajímatele'} – {self.get_system_display()}"
 
     def delete(self, *args, **kwargs):
-        """Nastaveni se nemaze."""
+        """Nastaveni se nemaze (prepne se na Zadny)."""
 
     @classmethod
-    def nacti(cls):
-        return cls.objects.first() or cls()
+    def nacti(cls, pronajimatel=None):
+        """Napojeni daneho pronajimatele. Bez zaznamu = Zadny system.
+        Bez pronajimatele (prikaz, nezvoleny v adminu) prvni zaznam -
+        chovani z doby, kdy bylo napojeni jedno pro celou aplikaci."""
+        if pronajimatel is None:
+            return cls.objects.order_by("pk").first() or cls(system=cls.System.RUCNE)
+        return (cls.objects.filter(pronajimatel=pronajimatel).first()
+                or cls(pronajimatel=pronajimatel, system=cls.System.RUCNE))
 
 
 class PodkladovaFaktura(models.Model):

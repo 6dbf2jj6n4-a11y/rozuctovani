@@ -15,6 +15,10 @@ Kód položky ve Flexi (ELEKTRO/VODA/TEPLO/OSTATNI) se mapuje na
 ServicePoolItem.InvoiceClass. Řádek "Zaokrouhleno" (bez kódu) se
 přičítá k Ostatní, aby součty za fakturu seděly na korunu.
 
+Faktury se čtou přes core/ucetnictvi.py z účetního systému pronajímatele
+(Nastavení → Napojení na účetnictví) - ABRA Flexi, nebo MyÚčto. Název
+příkazu zůstal kvůli zvyku. Daniel 2026-12-20.
+
 Použití:
   python manage.py porovnat_energie_flexi 06/2026
   python manage.py porovnat_energie_flexi 06/2026 --jen-nesedi
@@ -26,7 +30,7 @@ from decimal import Decimal
 
 from django.core.management.base import BaseCommand, CommandError
 
-from core.flexi_client import FlexiAPIError, FlexiClient
+from core import ucetnictvi
 from core.models import BillingLine, InvoiceClassColor, Period, ServicePoolItem, Site
 
 KOD_TO_CLASS = {
@@ -53,14 +57,14 @@ def _num(value):
 
 
 class Command(BaseCommand):
-    help = 'Porovná faktury "energie MM/YYYY" z Flexi s naším vyúčtováním, po klientech a třídách.'
+    help = 'Porovná faktury "energie MM/YYYY" z účetnictví (ABRA Flexi / MyÚčto) s naším vyúčtováním, po klientech a třídách.'
 
     def add_arguments(self, parser):
         parser.add_argument("period", type=str, help="MM/YYYY, např. 06/2026")
         parser.add_argument("--jen-nesedi", action="store_true", help="Vypsat jen řádky, které nesedí")
         parser.add_argument(
             "--stredisko", type=str, default=None,
-            help="Omezit na jeden areál/středisko (kód ve Flexi, např. NJ nebo FM).",
+            help="Omezit na jeden areál/středisko (kód v účetnictví, např. NJ nebo FM).",
         )
 
     def handle(self, *args, **options):
@@ -83,21 +87,12 @@ class Command(BaseCommand):
             if not site:
                 raise CommandError(f"Areál '{stredisko}' v naší appce nenalezen.")
 
-        filter_expr = f"popis = '{popis}'"
-        if stredisko:
-            filter_expr += f" and stredisko = 'code:{stredisko}'"
-
         try:
-            flexi_client = FlexiClient()
-            invoices = flexi_client.list_records(
-                "faktura-vydana",
-                filter_expr=filter_expr,
-                extra_params={"limit": 0, "detail": "full"},
-            )
-        except KeyError as e:
-            raise CommandError(f"Chybí env proměnná {e} (FLEXI_URL, FLEXI_COMPANY, FLEXI_USER, FLEXI_PASS)")
-        except FlexiAPIError as e:
-            raise CommandError(f"Flexi API chyba {e.status_code}: {e.response_body}")
+            system = ucetnictvi.pro_prikaz(site)
+            invoices = system.vydane_faktury(popis, stredisko=stredisko, s_polozkami=True)
+        except ucetnictvi.UcetniSystemError as e:
+            raise CommandError(str(e))
+        zkratka = system.zkratka
 
         # {(normalizovany_klient, trida): Decimal}
         flexi_amounts = defaultdict(Decimal)
@@ -105,26 +100,21 @@ class Command(BaseCommand):
         unknown_kods = set()
 
         for inv in invoices:
-            name = inv.get("nazFirmy") or (inv.get("firma@showAs") or "").split(":", 1)[-1].strip()
+            name = inv.partner
             key_client = _normalize(name)
             flexi_names[key_client] = name
 
-            url = flexi_client._evidence_url(f"faktura-vydana/{inv['id']}/faktura-vydana-polozka")
-            try:
-                response = flexi_client._request("GET", url, params={"detail": "full"})
-            except FlexiAPIError as e:
-                self.stdout.write(self.style.WARNING(f"{name}: chyba načtení položek {e.status_code}"))
+            if inv.polozky is None:
+                self.stdout.write(self.style.WARNING(f"{name}: chyba načtení položek"))
                 continue
 
-            items = (response or {}).get("winstrom", {}).get("faktura-vydana-polozka", [])
-            for item in items:
-                kod = (item.get("kod") or "").strip()
+            for item in inv.polozky:
+                kod = item.kod
                 invoice_class = KOD_TO_CLASS.get(kod)
                 if invoice_class is None:
                     unknown_kods.add(kod)
                     invoice_class = ServicePoolItem.InvoiceClass.OTHER
-                amount = item.get("sumZkl")
-                flexi_amounts[(key_client, invoice_class)] += _num(amount)
+                flexi_amounts[(key_client, invoice_class)] += item.zaklad
 
         # nase vyuctovani - BillingLine.amount po klientech a tridach. Jen
         # is_billed=True - polozky "v pausalu" (is_billed=False) se
@@ -152,7 +142,7 @@ class Command(BaseCommand):
             key=lambda k: (our_names.get(k) or flexi_names.get(k)),
         )
 
-        header = f"{'Klient':<32}{'Třída':<12}{'Naše (Kč)':>14}{'Flexi bez DPH':>16}{'Rozdíl':>12}"
+        header = f"{'Klient':<32}{'Třída':<12}{'Naše (Kč)':>14}{zkratka + ' bez DPH':>16}{'Rozdíl':>12}"
         stredisko_info = f", středisko {stredisko}" if stredisko else ""
         self.stdout.write(f"Porovnání energií za {period} (popis {popis!r}{stredisko_info}, {len(invoices)} faktur)\n")
         self.stdout.write(header)
@@ -175,7 +165,7 @@ class Command(BaseCommand):
                 if our_amount == 0:
                     flag = "<- chybí v našem vyúčtování"
                 elif flx_amount == 0:
-                    flag = "<- chybí ve Flexi"
+                    flag = f"<- chybí {system.v_systemu}"
                 elif abs(diff) > 2:
                     flag = "<- NESEDÍ"
                 if flag:
