@@ -13,15 +13,16 @@ Kazda dlazdice ma odkaz na sestavu nebo seznam, kde se to da rozebrat.
 Dotazu je zamerne par a jsou to agregace: pri latenci Railway by se
 kazdy dotaz navic poznal na dobe nacteni prvni stranky po prihlaseni.
 """
-import json
 from datetime import timedelta
 from decimal import Decimal
+from urllib.parse import urlencode
 
-from django.db.models import Q, Sum
+from django.db.models import Q
 from django.urls import reverse
 from django.utils import timezone
 
 from core import pronajimatele, volne_plochy
+from core.grafy_trid import pocet_mesicu, sestav_grafy
 from core.models import (
     BillingLine, Client, ClientCard, Contract, CostEntry, InvoiceClassColor, Meter,
     MeterReading, Period, PriceList, ReadingsClosure, ServicePoolItem, Site,
@@ -47,7 +48,7 @@ BOXY = [
     ("kauce", "Nezaplacené kauce"),
     ("naklady_tridy", "Náklady po třídách"),
     ("volne", "Plochy bez karty"),
-    ("graf", "Graf nákladů po měsících"),
+    ("graf", "Grafy nákladů po měsících"),
 ]
 
 
@@ -87,7 +88,7 @@ def prehled(request):
         "insolvence": lambda: _insolvence(request),
         "kauce": lambda: _nezaplacene_kauce(request),
         "dph": lambda: _dph(request, obdobi, arealy),
-        "graf": lambda: _graf_nakladu(obdobi, id_arealu),
+        "graf": lambda: _graf_nakladu(request, obdobi, id_arealu),
     }
     vysledek = {"obdobi": obdobi, "arealy": arealy}
     # Dlazdice "Naklady" i tabulka "Naklady po tridach" stoji na stejnem
@@ -398,55 +399,41 @@ def _dph(request, obdobi, arealy):
     return koef
 
 
-def _graf_nakladu(obdobi, id_arealu):
-    """Naklady po mesicich a Tridach - data pro sloupcovy graf Unfoldu.
+def _graf_nakladu(request, obdobi, id_arealu):
+    """Naklady po mesicich a Tridach - male grafy jako v portalu klienta.
 
-    Jen mesice od ledna do vybraneho obdobi: obdobi se zakladaji dopredu
-    tlacitkem "Generovat pro cely rok", takze prazdne sloupce budoucich
-    mesicu by graf jen natahly. Stejna uvaha jako u koeficientu DPH.
+    Castky pocita get_naklad_by_class, stejne jako sestavu Grafy nákladů
+    dle tříd: scitat jen CostEntry.amount_czk nestaci, u polozek zadanych
+    mnozstvim (teplo, voda) se Kc dopocitavaji z Ceniku a v grafu chybely.
+
+    Konci vybranym obdobim: dalsi mesice se zakladaji dopredu a byly by
+    prazdne. Mesic bez jedineho nakladu ve Tride neni nula, ale mezera -
+    nejspis se jeste nezapsal. Daniel 2026-12-30.
     """
+    from billing.item_summary import get_naklad_by_class
+
+    n = pocet_mesicu(request)
     mesice = list(
-        Period.objects.filter(year=obdobi.year, month__lte=obdobi.month)
-        .order_by("month")
+        Period.objects
+        .filter(Q(year__lt=obdobi.year) | Q(year=obdobi.year, month__lte=obdobi.month))
+        .order_by("-year", "-month")[:n]
     )
-    if not mesice:
-        return None
-    poradi = {p.pk: i for i, p in enumerate(mesice)}
-
-    tridy = {t.invoice_class: t for t in InvoiceClassColor.objects.all()}
-    data = {}
-    for radek in (CostEntry.objects
-                  .filter(period__in=mesice, service_item__site__in=id_arealu)
-                  .values("period_id", "service_item__invoice_class")
-                  .annotate(castka=Sum("amount_czk"))
-                  .order_by()):
-        kod = radek["service_item__invoice_class"]
-        data.setdefault(kod, [0] * len(mesice))
-        data[kod][poradi[radek["period_id"]]] = float(radek["castka"] or 0)
-
-    if not any(any(hodnoty) for hodnoty in data.values()):
-        return None
-
-    datasets = []
-    for kod, hodnoty in sorted(data.items(), key=lambda p: -sum(p[1])):
-        trida = tridy.get(kod)
-        datasets.append({
-            "label": trida.label if trida else kod,
-            "data": hodnoty,
-            "backgroundColor": trida.text_color_light if trida else "#888888",
-            "borderRadius": 3,
-        })
-    return {
-        "data": json.dumps({
-            "labels": ["%02d" % p.month for p in mesice],
-            "datasets": datasets,
-        }),
-        "options": json.dumps({
-            "responsive": True,
-            "maintainAspectRatio": False,
-            "plugins": {"legend": {"position": "bottom"}},
-            "scales": {"x": {"stacked": True}, "y": {"stacked": True}},
-        }),
-        "rok": obdobi.year,
-        "odkaz": reverse("admin:core_costentry_changelist"),
+    mesice.reverse()
+    castky = {
+        pk: {kod: castka or None for kod, castka in tridy.items()}
+        for pk, tridy in get_naklad_by_class(mesice, sites=id_arealu).items()
     }
+    seznam = reverse("admin:core_costentry_changelist")
+    graf = sestav_grafy(castky, mesice, lambda p, kod: "%s?%s" % (seznam, urlencode({
+        "period__id__exact": p.pk, "service_item__invoice_class__exact": kod,
+    })))
+    if graf is None:
+        return None
+    graf["n"] = n
+    # Prehled je dlouha stranka - po zmene poctu mesicu zustat u grafu.
+    graf["kotva"] = True
+    graf["poznamka"] = (
+        "Každý graf má vlastní měřítko. Kliknutím na měsíc otevřeš jeho náklady. "
+        "Přerušená čára znamená, že náklad ještě není zapsaný."
+    )
+    return graf

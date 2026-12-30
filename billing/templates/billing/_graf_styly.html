@@ -1,8 +1,9 @@
-    /* Grafy po tridach - barvy Trid z Nastavení -> Třídy (svetla/tmava varianta) */
+    /* Grafy po tridach - barvy Trid z Nastavení -> Třídy (svetla/tmava
+       varianta); prepnuti na tmavou resi stranka, portal a admin maji tema jinak. */
     .graf { padding: 16px 18px; margin-bottom: 20px; }
     .graf-hlava { display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; margin-bottom: 12px; }
     .graf-hlava h2 { font-size: 15px; margin: 0; }
-    .graf-hlava form { margin: 0; }
+    .graf-hlava form { margin: 0 0 0 auto; }
     .graf-hlava select {
         font: inherit; font-size: 13px; padding: 4px 8px; border-radius: 6px;
         border: 1px solid var(--border); background: var(--card); color: var(--text);
@@ -13,9 +14,7 @@
     .maly-graf .castka { font-size: 17px; font-weight: 600; margin: 2px 0 4px; white-space: nowrap; }
     .maly-graf .castka small { font-size: 12px; font-weight: 400; color: var(--muted); margin-left: 4px; }
     .rada { color: var(--svetla); }
-    :root[data-theme="dark"] .rada { color: var(--tmava); }
-    @media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) .rada { color: var(--tmava); } }
-    .graf svg { width: 100%; height: auto; display: block; }
+    .graf svg { width: 100%; max-width: 360px; height: auto; display: block; }
     .graf .osa { font-size: 10px; fill: var(--muted); text-anchor: end; }
     .graf .mesic { font-size: 10px; fill: var(--muted); text-anchor: middle; }
     .graf .mrizka { stroke: var(--line); }

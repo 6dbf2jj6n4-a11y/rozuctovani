@@ -205,15 +205,23 @@ mych zmen (core.views.historie_zmen) - Daniel 2026-10-17.
                 {% endif %}
 
                 {% if p.graf %}
-                    <div class="mt-6">
+                    {# Stejne grafy jako v portalu klienta; barvy ploch a textu podle motivu Unfoldu. #}
+                    <style>
+                        .rx-grafy {
+                            --card: #ffffff; --text: #111827; --muted: #6b7280; --line: #eceef1;
+                            --border: #d1d5db; --accent: #2563eb; --accent-bg: #eff6ff;
+                        }
+                        html.dark .rx-grafy {
+                            --card: #111827; --text: #e5e7eb; --muted: #9ca3af; --line: #2a2e36;
+                            --border: #4b5563; --accent: #60a5fa; --accent-bg: #1e293b;
+                        }
+                        {% include "billing/_graf_styly.html" %}
+                        .rx-grafy .graf { padding: 0; margin: 0; color: var(--text); }
+                        html.dark .rx-grafy .rada { color: var(--tmava); }
+                    </style>
+                    <div class="mt-6 rx-grafy">
                         {% component "unfold/components/card.html" with title="Náklady po měsících" %}
-                            <div style="height:260px;">
-                                {% component "unfold/components/chart/bar.html" with data=p.graf.data options=p.graf.options %}{% endcomponent %}
-                            </div>
-                            {% component "unfold/components/text.html" %}
-                                Rok {{ p.graf.rok }} po měsících a třídách. Chybějící sloupec neznamená nulu –
-                                spíš že se náklad ještě nezapsal.
-                            {% endcomponent %}
+                            {% include "billing/_graf.html" with graf=p.graf %}
                         {% endcomponent %}
                     </div>
                 {% endif %}

@@ -59,6 +59,9 @@
             :root:not([data-theme]) .tema .svetle { display: inline; }
             :root:not([data-theme]) .tema .tmave { display: none; }
         }
+        /* Grafy (_graf.html): v tmavem rezimu tmava varianta barvy Tridy. */
+        :root[data-theme="dark"] .rada { color: var(--tmava); }
+        @media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) .rada { color: var(--tmava); } }
         {% block styles %}{% endblock %}
     </style>
 </head>

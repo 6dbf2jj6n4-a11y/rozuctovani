@@ -12,9 +12,11 @@ from django.contrib.auth.decorators import login_required
 from django.core.exceptions import PermissionDenied
 from django.http import FileResponse, Http404
 from django.shortcuts import get_object_or_404, render
+from django.urls import reverse
 from django.utils.text import slugify
 
 from accounts.models import User
+from core.grafy_trid import pocet_mesicu
 from core.models import BillingLine, Client, Period, PodkladovaFaktura
 from billing.graf_klienta import sestav_graf, vyber_obdobi
 from billing.statement_generator import (
@@ -76,15 +78,6 @@ def _faktury_klienta(client, period):
     return list(faktury.values())
 
 
-def _pocet_mesicu(request):
-    """Kolik mesicu ukazat v grafech (?n=) - 6, 12 nebo 24."""
-    try:
-        n = int(request.GET.get("n", 12))
-    except ValueError:
-        return 12
-    return n if n in (6, 12, 24) else 12
-
-
 def _dotaz(request, client):
     """Parametry pro odkazy v portalu. ?client=<id> jen u spravce (vybira
     si klienta, klient sam vidi vzdycky sebe) a zvoleny pocet mesicu
@@ -92,7 +85,7 @@ def _dotaz(request, client):
     parametry = {}
     if client is not None and request.user.role != User.Role.KLIENT:
         parametry["client"] = client.pk
-    n = _pocet_mesicu(request)
+    n = pocet_mesicu(request)
     if n != 12:
         parametry["n"] = n
     return f"?{urlencode(parametry)}" if parametry else ""
@@ -103,8 +96,16 @@ def _graf(request, client, obdobi, vybrane=None):
     Jen uzavrena obdobi - otevrene se jeste muze prepocitat a klient by
     v grafu videl rozpracovana cisla. Daniel 2026-12-20."""
     uzavrena = [p for p in obdobi if p.status == Period.Status.CLOSED]
-    okno = vyber_obdobi(uzavrena, _pocet_mesicu(request), vybrane)
-    return sestav_graf(client, okno, vybrane)
+    n = pocet_mesicu(request)
+    dotaz = _dotaz(request, client)
+    graf = sestav_graf(
+        client, vyber_obdobi(uzavrena, n, vybrane),
+        lambda p, kod: reverse("moje-vyuctovani-detail", args=[p.pk]) + dotaz,
+        vybrane,
+    )
+    if graf:
+        graf["n"] = n
+    return graf
 
 
 @login_required
@@ -122,7 +123,6 @@ def periods_list(request):
         "all_clients": all_clients,
         "periods": periods,
         "graf": _graf(request, client, periods) if client is not None else None,
-        "n": _pocet_mesicu(request),
         "dotaz": _dotaz(request, client),
     })
 
@@ -148,7 +148,6 @@ def period_detail(request, period_id):
         "obdobi": obdobi,
         # Grafy zustavaji videt i po vyberu obdobi. Daniel 2026-12-30.
         "graf": _graf(request, client, obdobi, period),
-        "n": _pocet_mesicu(request),
         "dotaz": _dotaz(request, client),
         "faktury": _faktury_klienta(client, period),
     })
