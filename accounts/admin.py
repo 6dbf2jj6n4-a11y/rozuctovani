@@ -1,6 +1,9 @@
 from django.contrib import admin
 from django.contrib.auth.admin import UserAdmin
 from django.contrib.auth.models import User as AuthUser
+from django.db.models import Q
+from unfold.widgets import UnfoldAdminCheckboxSelectMultipleWidget
+
 from core.admin_mixins import ModelAdmin
 from .models import User
 
@@ -74,17 +77,38 @@ class CustomUserAdmin(ModelAdmin, UserAdmin):
         """Klient se nabizi jen z kontextu zvoleneho pronajimatele.
 
         Uzivatelu se zaklada malo, ale formular jinak vypsal uplne vsechny
-        klienty obou pronajimatelu - viz core/pronajimatele.py."""
+        klienty obou pronajimatelu - viz core/pronajimatele.py. Uz
+        prirazeny klient zustava v nabidce vzdycky, jinak by ho ulozeni
+        pod druhym pronajimatelem potichu vymazalo. Daniel 2026-12-30."""
         if db_field.name == "client":
             from core import pronajimatele
+            from core.models import Client
 
-            kwargs["queryset"] = pronajimatele.klienti(request).order_by("name")
+            podminka = Q(pk__in=pronajimatele.klienti(request).values("pk"))
+            uzivatel_id = (request.resolver_match.kwargs.get("object_id")
+                           if request.resolver_match else None)
+            if uzivatel_id:
+                podminka |= Q(users__pk=uzivatel_id)
+            kwargs["queryset"] = Client.objects.filter(podminka).distinct().order_by("name")
         return super().formfield_for_foreignkey(db_field, request, **kwargs)
 
     def formfield_for_manytomany(self, db_field, request, **kwargs):
-        """Totez pro Arealy, ke kterym ma spravce pristup."""
-        if db_field.name == "sites":
-            from core import pronajimatele
+        """Arealy VSECH pronajimatelu, ne jen toho zvoleneho.
 
-            kwargs["queryset"] = pronajimatele.arealy(request).order_by("name")
+        Pristup patri uzivateli a spravce muze mit arealy obou. Driv se
+        nabizely jen arealy zvoleneho pronajimatele a ulozeni ty druhe
+        smazalo - David prisel o FM, kdyz dostal DV. Prazdny seznam navic
+        znamena pristup ke vsem (User.get_accessible_sites).
+        Zaskrtavatka misto seznamu, kde se vyber snadno zrusi klikem.
+        Daniel 2026-12-30."""
+        if db_field.name == "sites":
+            from core.models import Site
+
+            kwargs["queryset"] = Site.objects.select_related("landlord").order_by("name")
+            kwargs["widget"] = UnfoldAdminCheckboxSelectMultipleWidget()
+            pole = super().formfield_for_manytomany(db_field, request, **kwargs)
+            pole.label_from_instance = lambda a: (
+                f"{a.name} – {a.landlord.name}" if a.landlord_id else a.name
+            )
+            return pole
         return super().formfield_for_manytomany(db_field, request, **kwargs)
