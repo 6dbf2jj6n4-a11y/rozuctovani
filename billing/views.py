@@ -6,6 +6,7 @@ Období uzavřené, tady zobrazené hodnoty se už nezmění, viz
 billing/engine.py (BillingPeriodClosedError).
 """
 from io import BytesIO
+from urllib.parse import urlencode
 
 from django.contrib.auth.decorators import login_required
 from django.core.exceptions import PermissionDenied
@@ -15,6 +16,7 @@ from django.utils.text import slugify
 
 from accounts.models import User
 from core.models import BillingLine, Client, Period, PodkladovaFaktura
+from billing.graf_klienta import sestav_graf, vyber_obdobi
 from billing.statement_generator import (
     build_statement_data, generate_client_statement_pdf, poznamka_k_rozpadu,
 )
@@ -74,10 +76,35 @@ def _faktury_klienta(client, period):
     return list(faktury.values())
 
 
+def _pocet_mesicu(request):
+    """Kolik mesicu ukazat v grafech (?n=) - 6, 12 nebo 24."""
+    try:
+        n = int(request.GET.get("n", 12))
+    except ValueError:
+        return 12
+    return n if n in (6, 12, 24) else 12
+
+
 def _dotaz(request, client):
-    """?client=<id> pro odkazy - jen spravce si vybira klienta parametrem,
-    klient sam vidi vzdycky sebe."""
-    return f"?client={client.pk}" if request.user.role != User.Role.KLIENT else ""
+    """Parametry pro odkazy v portalu. ?client=<id> jen u spravce (vybira
+    si klienta, klient sam vidi vzdycky sebe) a zvoleny pocet mesicu
+    v grafech, at se pri prepnuti obdobi neztrati."""
+    parametry = {}
+    if client is not None and request.user.role != User.Role.KLIENT:
+        parametry["client"] = client.pk
+    n = _pocet_mesicu(request)
+    if n != 12:
+        parametry["n"] = n
+    return f"?{urlencode(parametry)}" if parametry else ""
+
+
+def _graf(request, client, obdobi, vybrane=None):
+    """Grafy po Tridach - obdoba admin sestavy Grafy nákladů dle tříd.
+    Jen uzavrena obdobi - otevrene se jeste muze prepocitat a klient by
+    v grafu videl rozpracovana cisla. Daniel 2026-12-20."""
+    uzavrena = [p for p in obdobi if p.status == Period.Status.CLOSED]
+    okno = vyber_obdobi(uzavrena, _pocet_mesicu(request), vybrane)
+    return sestav_graf(client, okno, vybrane)
 
 
 @login_required
@@ -90,28 +117,13 @@ def periods_list(request):
 
     periods = _obdobi_klienta(client) if client is not None else []
 
-    # Graf po Tridach za posledni N obdobi klienta - obdoba admin sestavy
-    # Grafy nákladů dle tříd. Viz billing/graf_klienta.py.
-    try:
-        n = int(request.GET.get("n", 12))
-    except ValueError:
-        n = 12
-    if n not in (6, 12, 24):
-        n = 12
-    graf = None
-    if client is not None:
-        from billing.graf_klienta import sestav_graf
-        # Jen uzavrena obdobi - otevrene se jeste muze prepocitat a klient
-        # by v grafu videl rozpracovana cisla. Daniel 2026-12-20.
-        uzavrena = [p for p in periods if p.status == Period.Status.CLOSED][:n]
-        graf = sestav_graf(client, reversed(uzavrena))
-
     return render(request, "billing/periods_list.html", {
         "client": client,
         "all_clients": all_clients,
         "periods": periods,
-        "graf": graf,
-        "n": n,
+        "graf": _graf(request, client, periods) if client is not None else None,
+        "n": _pocet_mesicu(request),
+        "dotaz": _dotaz(request, client),
     })
 
 
@@ -119,6 +131,7 @@ def periods_list(request):
 def period_detail(request, period_id):
     client, period = _klient_a_obdobi(request, period_id)
     data = build_statement_data(client, period)
+    obdobi = list(_obdobi_klienta(client))
     all_cards = {line["card"] for cls in data["classes"] for line in cls["lines"]}
 
     return render(request, "billing/period_detail.html", {
@@ -132,7 +145,10 @@ def period_detail(request, period_id):
         "show_card_column": len(all_cards) > 1,
         # Seznam obdobi vlevo - rychle prepinani mezi mesici bez vraceni
         # na prehled. Viz Daniel 2026-09-25.
-        "obdobi": _obdobi_klienta(client),
+        "obdobi": obdobi,
+        # Grafy zustavaji videt i po vyberu obdobi. Daniel 2026-12-30.
+        "graf": _graf(request, client, obdobi, period),
+        "n": _pocet_mesicu(request),
         "dotaz": _dotaz(request, client),
         "faktury": _faktury_klienta(client, period),
     })

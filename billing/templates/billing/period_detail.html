@@ -51,6 +51,7 @@
     }
     .faktura:hover strong { text-decoration: underline; }
 
+{% include "billing/_graf_styly.html" %}
     /* Na telefonu se seznam obdobi presune nahoru jako vodorovny pruh. */
     @media (max-width: 720px) {
         .rozlozeni { grid-template-columns: 1fr; }
@@ -66,6 +67,7 @@
 
 {% block body %}
 <div class="wrap">
+{% include "billing/_graf.html" %}
 <div class="rozlozeni">
 
     <nav class="card obdobi" aria-label="Období">
@@ -103,6 +105,8 @@
                 &nbsp;·&nbsp;
                 <a href="{% url 'admin:core_billingline_detail_client' client.pk %}?period={{ period.pk|unlocalize }}">detail po měřidlech (interní)</a>
             </p>
+        {% else %}
+            <p class="odkazy"><a href="{% url 'moje-vyuctovani' %}{{ dotaz }}">&larr; přehled všech období</a></p>
         {% endif %}
 
         {% for cls in classes %}

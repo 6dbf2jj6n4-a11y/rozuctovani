@@ -1,0 +1,82 @@
+{% load l10n %}
+{% comment %}
+    Grafy vyuctovani po Tridach - na prehledu i v detailu obdobi. Kazda
+    Trida ma vlastni meritko, proto je u kazdeho grafu i vlastni osa.
+    Najeti mysi ukaze stejny mesic ve vsech grafech, klik ho otevre.
+    Data: billing/graf_klienta.py, styly: _graf_styly.html.
+{% endcomment %}
+{% if graf %}
+<section class="card graf" id="graf" aria-label="Vyúčtování podle druhu služby">
+    <div class="graf-hlava">
+        <h2>Vyúčtování podle druhu služby</h2>
+        <form method="get">
+            {% if request.GET.client %}<input type="hidden" name="client" value="{{ request.GET.client }}">{% endif %}
+            <select name="n" onchange="this.form.submit()" aria-label="Počet měsíců">
+                <option value="6" {% if n == 6 %}selected{% endif %}>6 měsíců</option>
+                <option value="12" {% if n == 12 %}selected{% endif %}>12 měsíců</option>
+                <option value="24" {% if n == 24 %}selected{% endif %}>24 měsíců</option>
+            </select>
+        </form>
+    </div>
+    <div class="grafy">
+        {% for g in graf.grafy %}
+        <div class="maly-graf" style="--svetla:{{ g.svetla }}; --tmava:{{ g.tmava }};">
+            <div class="nazev"><i class="rada"></i>{{ g.nazev }}</div>
+            <div class="castka"><span data-castka>{{ g.aktivni.castka }}</span> Kč<small data-obdobi>{{ g.aktivni.obdobi }}</small></div>
+            {% localize off %}
+            <svg viewBox="0 0 {{ graf.sirka }} {{ graf.vyska }}" role="img" aria-label="{{ g.nazev }} po měsících v Kč, částky jsou v tabulce pod grafy">
+                {% for m in g.mrizka %}
+                    <line class="{% if forloop.first %}zakladna{% else %}mrizka{% endif %}" x1="{{ graf.okraj_vlevo }}" y1="{{ m.y }}" x2="{{ graf.konec_x }}" y2="{{ m.y }}" />
+                    <text class="osa" x="{{ graf.popis_x }}" y="{{ m.popis_y }}">{{ m.popis }}</text>
+                {% endfor %}
+                {% for p in graf.popisky %}
+                    <text class="mesic" x="{{ p.x }}" y="{{ graf.zakladna }}" dy="15">{{ p.text }}</text>
+                {% endfor %}
+                <line class="svislice" x1="{{ g.aktivni.x }}" y1="{{ graf.nahore }}" x2="{{ g.aktivni.x }}" y2="{{ graf.zakladna }}" />
+                <polyline class="rada" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" points="{{ g.body_text }}" />
+                <circle class="rada bod" cx="{{ g.aktivni.x }}" cy="{{ g.aktivni.y }}" r="5" fill="currentColor" />
+                {% for b in g.body %}
+                    <a href="{% url 'moje-vyuctovani-detail' b.obdobi.pk %}{{ dotaz }}" tabindex="-1"><rect class="zona" x="{{ b.zona_x }}" y="0" width="{{ graf.zona_sirka }}" height="{{ graf.vyska }}" data-i="{{ b.i }}" data-x="{{ b.x }}" data-y="{{ b.y }}" data-castka="{{ b.castka }}" data-obdobi="{{ b.obdobi }}"{% if b.i == g.aktivni.i %} data-aktivni{% endif %}><title>{{ g.nazev }} {{ b.obdobi }}: {{ b.castka }} Kč</title></rect></a>
+                {% endfor %}
+            </svg>
+            {% endlocalize %}
+        </div>
+        {% endfor %}
+    </div>
+    <p class="popis">Každý graf má vlastní měřítko. Částky v Kč bez DPH, jen uzavřená období a položky účtované zvlášť (služby v paušálu jsou v něm už zahrnuté).{% if graf.vybrane_chybi %} Vybrané období ještě není uzavřené, proto v grafech není.{% endif %}</p>
+    <details>
+        <summary>Zobrazit částky v tabulce</summary>
+        <div class="tabulka">
+        <table>
+            <thead><tr><th>Období</th>{% for t in graf.tridy %}<th>{{ t }}</th>{% endfor %}<th>Celkem</th></tr></thead>
+            <tbody>
+                {% for row in graf.tabulka %}
+                    <tr{% if row.vybrane %} class="vybrane"{% endif %}><td>{{ row.obdobi }}</td>{% for v in row.hodnoty %}<td>{{ v|floatformat:"2g" }} Kč</td>{% endfor %}<td><strong>{{ row.celkem|floatformat:"2g" }} Kč</strong></td></tr>
+                {% endfor %}
+            </tbody>
+        </table>
+        </div>
+    </details>
+</section>
+<script>
+    (function () {
+        var graf = document.getElementById("graf");
+        var grafy = graf.querySelectorAll(".maly-graf");
+        function ukaz(vyber) {
+            grafy.forEach(function (g) {
+                var z = g.querySelector(vyber);
+                if (!z) return;
+                var d = z.dataset, cara = g.querySelector(".svislice"), bod = g.querySelector(".bod");
+                cara.setAttribute("x1", d.x); cara.setAttribute("x2", d.x);
+                bod.setAttribute("cx", d.x); bod.setAttribute("cy", d.y);
+                g.querySelector("[data-castka]").textContent = d.castka;
+                g.querySelector("small[data-obdobi]").textContent = d.obdobi;
+            });
+        }
+        graf.querySelectorAll(".zona").forEach(function (z) {
+            z.addEventListener("mouseenter", function () { ukaz('.zona[data-i="' + z.dataset.i + '"]'); });
+        });
+        graf.querySelector(".grafy").addEventListener("mouseleave", function () { ukaz(".zona[data-aktivni]"); });
+    })();
+</script>
+{% endif %}
